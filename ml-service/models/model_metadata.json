@@ -1,77 +1,296 @@
 {
   "selected_model": {
     "model_name": "GradientBoostingRegressor",
-    "version": "GB-v1.0",
+    "version": "GB-v2.0",
     "algorithm": "GradientBoostingRegressor",
     "metrics": {
-      "mae": 10348858.15,
-      "rmse": 23698147.6,
-      "r2": 0.4395,
-      "log_r2": 0.669
+      "mae": 10313048.34,
+      "rmse": 23678058.67,
+      "r2": 0.4405,
+      "log_r2": 0.6699
+    },
+    "cv_r2_mean": 0.4242,
+    "cv_r2_std": 0.0225,
+    "cv_log_r2_mean": 0.6709,
+    "cv_mae_mean": 10453413.57,
+    "district_metrics": {
+      "Ampara": {
+        "count": 1,
+        "mae": 539758.78,
+        "rmse": 539758.78,
+        "r2": null
+      },
+      "Anuradhapura": {
+        "count": 3,
+        "mae": 8591720.14,
+        "rmse": 10217772.96,
+        "r2": null
+      },
+      "Badulla": {
+        "count": 5,
+        "mae": 8323122.63,
+        "rmse": 9733097.69,
+        "r2": -0.188
+      },
+      "Batticaloa": {
+        "count": 3,
+        "mae": 6943534.81,
+        "rmse": 8184843.96,
+        "r2": null
+      },
+      "Colombo": {
+        "count": 1953,
+        "mae": 11714258.85,
+        "rmse": 26291488.51,
+        "r2": 0.4076
+      },
+      "Galle": {
+        "count": 52,
+        "mae": 6398167.98,
+        "rmse": 9927726.08,
+        "r2": 0.3293
+      },
+      "Gampaha": {
+        "count": 497,
+        "mae": 5746243.23,
+        "rmse": 13121238.64,
+        "r2": 0.5191
+      },
+      "Hambantota": {
+        "count": 2,
+        "mae": 483586.67,
+        "rmse": 563326.25,
+        "r2": null
+      },
+      "Jaffna": {
+        "count": 4,
+        "mae": 3459276.87,
+        "rmse": 4126567.77,
+        "r2": null
+      },
+      "Kalutara": {
+        "count": 50,
+        "mae": 5839376.77,
+        "rmse": 9311517.55,
+        "r2": 0.6453
+      },
+      "Kandy": {
+        "count": 44,
+        "mae": 7708812.18,
+        "rmse": 11889957.27,
+        "r2": 0.4246
+      },
+      "Kegalle": {
+        "count": 11,
+        "mae": 14581937.87,
+        "rmse": 32677929.1,
+        "r2": -8.5117
+      },
+      "Kurunegala": {
+        "count": 23,
+        "mae": 13265584.13,
+        "rmse": 23739688.0,
+        "r2": -0.1486
+      },
+      "Mannar": {
+        "count": 1,
+        "mae": 6942826.93,
+        "rmse": 6942826.93,
+        "r2": null
+      },
+      "Matale": {
+        "count": 8,
+        "mae": 5343706.98,
+        "rmse": 7402910.65,
+        "r2": 0.0143
+      },
+      "Matara": {
+        "count": 13,
+        "mae": 6940564.21,
+        "rmse": 10329435.92,
+        "r2": 0.671
+      },
+      "Nuwara Eliya": {
+        "count": 2,
+        "mae": 69587470.43,
+        "rmse": 94080466.18,
+        "r2": null
+      },
+      "Polonnaruwa": {
+        "count": 1,
+        "mae": 1693462.07,
+        "rmse": 1693462.07,
+        "r2": null
+      },
+      "Puttalam": {
+        "count": 2,
+        "mae": 587992.09,
+        "rmse": 612428.82,
+        "r2": null
+      },
+      "Ratnapura": {
+        "count": 4,
+        "mae": 22145602.95,
+        "rmse": 38573271.91,
+        "r2": null
+      },
+      "Trincomalee": {
+        "count": 1,
+        "mae": 1656046.63,
+        "rmse": 1656046.63,
+        "r2": null
+      }
+    },
+    "district_coverage": {
+      "well_represented": [
+        "Colombo",
+        "Gampaha",
+        "Kalutara",
+        "Kandy",
+        "Matale",
+        "Galle",
+        "Matara",
+        "Hambantota",
+        "Jaffna",
+        "Batticaloa",
+        "Kurunegala",
+        "Puttalam",
+        "Anuradhapura",
+        "Badulla",
+        "Ratnapura",
+        "Kegalle"
+      ],
+      "low_data": [
+        "Nuwara Eliya",
+        "Mannar",
+        "Mullativu",
+        "Trincomalee",
+        "Ampara",
+        "Polonnaruwa",
+        "Monaragala"
+      ],
+      "missing": [
+        "Kilinochchi",
+        "Vavuniya"
+      ]
+    },
+    "district_sample_counts": {
+      "Ampara": 9,
+      "Anuradhapura": 33,
+      "Badulla": 31,
+      "Batticaloa": 19,
+      "Colombo": 9713,
+      "Galle": 310,
+      "Gampaha": 2363,
+      "Hambantota": 23,
+      "Jaffna": 19,
+      "Kalutara": 297,
+      "Kandy": 225,
+      "Kegalle": 42,
+      "Kurunegala": 129,
+      "Mannar": 2,
+      "Matale": 28,
+      "Matara": 69,
+      "Monaragala": 9,
+      "Mullativu": 1,
+      "Nuwara Eliya": 8,
+      "Polonnaruwa": 7,
+      "Puttalam": 26,
+      "Ratnapura": 34,
+      "Trincomalee": 2
+    },
+    "interval_calibration": {
+      "level": 0.8,
+      "q_low_log": -0.445061,
+      "q_high_log": 0.48414,
+      "empirical_coverage_test": 0.7981,
+      "method": "residual_quantile_log",
+      "source": "5fold_oof_training_residuals",
+      "diagnostic_90": {
+        "q_low_log": -0.615064,
+        "q_high_log": 0.75641,
+        "empirical_coverage_test": 0.9022
+      }
     },
     "feature_importance": {
-      "area": 0.546313,
-      "bedrooms": 0.02988,
-      "bathrooms": 0.323856,
-      "house_age": 0.025324,
-      "parking": 0.007724,
-      "district_rate": 0.041998,
-      "location_Colombo": 0.007369,
-      "location_Gampaha": 0.00276,
-      "location_Kalutara": 0.00262,
-      "location_Kandy": 0.001646,
-      "location_Matale": 0.000523,
-      "location_Nuwara Eliya": 0.00082,
-      "location_Galle": 0.001136,
-      "location_Matara": 0.000815,
-      "location_Hambantota": 0.000268,
-      "location_Jaffna": 0.00028,
+      "area": 0.549909,
+      "bedrooms": 0.029463,
+      "bathrooms": 0.32208,
+      "house_age": 0.024816,
+      "parking": 0.007473,
+      "district_rate": 0.035805,
+      "location_Colombo": 0.008736,
+      "location_Gampaha": 0.003678,
+      "location_Kalutara": 0.002299,
+      "location_Kandy": 0.001807,
+      "location_Matale": 0.000497,
+      "location_Nuwara Eliya": 0.000472,
+      "location_Galle": 0.001455,
+      "location_Matara": 0.000232,
+      "location_Hambantota": 0.000357,
+      "location_Jaffna": 0.00031,
       "location_Kilinochchi": 0.0,
-      "location_Mannar": 5.7e-05,
+      "location_Mannar": 0.000188,
       "location_Vavuniya": 0.0,
       "location_Mullativu": 0.0,
-      "location_Trincomalee": 2.1e-05,
-      "location_Batticaloa": 0.000254,
-      "location_Ampara": 0.000312,
-      "location_Kurunegala": 0.002112,
-      "location_Puttalam": 5.6e-05,
-      "location_Anuradhapura": 0.000904,
-      "location_Polonnaruwa": 8.3e-05,
-      "location_Badulla": 0.00023,
-      "location_Monaragala": 0.000187,
-      "location_Ratnapura": 0.001222,
-      "location_Kegalle": 0.001228
+      "location_Trincomalee": 0.000193,
+      "location_Batticaloa": 0.000266,
+      "location_Ampara": 0.000657,
+      "location_Kurunegala": 0.002306,
+      "location_Puttalam": 0.000269,
+      "location_Anuradhapura": 0.002401,
+      "location_Polonnaruwa": 0.000149,
+      "location_Badulla": 0.000274,
+      "location_Monaragala": 0.001144,
+      "location_Ratnapura": 0.001553,
+      "location_Kegalle": 0.001215
     },
     "district_rates": {
-      "Ampara": 4519.392005192838,
-      "Anuradhapura": 7033.278653085619,
-      "Badulla": 5724.265508485287,
-      "Batticaloa": 5718.524512779014,
-      "Colombo": 13782.004547423368,
-      "Galle": 8542.414399338946,
-      "Gampaha": 9431.570238901237,
-      "Hambantota": 6659.360309174285,
-      "Jaffna": 14255.622991788647,
-      "Kalutara": 8672.876318281984,
-      "Kandy": 10503.880820482109,
-      "Kegalle": 11134.428780666423,
-      "Kurunegala": 8991.778270448338,
-      "Mannar": 30751.088534107403,
-      "Matale": 7532.625650951657,
-      "Matara": 6728.8461528458665,
-      "Monaragala": 2989.771833202203,
-      "Mullativu": 5692.307692307692,
-      "Nuwara Eliya": 11040.882213438736,
-      "Polonnaruwa": 7469.512195121952,
-      "Puttalam": 5575.730807609887,
-      "Ratnapura": 8212.238463743193,
-      "Trincomalee": 3611.1111111111113,
+      "Ampara": 10492.374550967528,
+      "Anuradhapura": 9236.166760252438,
+      "Badulla": 8269.841978735876,
+      "Batticaloa": 9413.371742907628,
+      "Colombo": 13779.99907922819,
+      "Galle": 8873.249928591955,
+      "Gampaha": 9461.067853818748,
+      "Hambantota": 10226.887625005766,
+      "Jaffna": 13259.085448943895,
+      "Kalutara": 8970.299074451315,
+      "Kandy": 10687.670779035054,
+      "Kegalle": 11704.475194131483,
+      "Kurunegala": 9540.82095090834,
+      "Mannar": 14493.105200174978,
+      "Matale": 10299.386966231752,
+      "Matara": 8193.988537267118,
+      "Monaragala": 9893.102477708615,
+      "Mullativu": 12610.883630249025,
+      "Nuwara Eliya": 12181.422892292332,
+      "Polonnaruwa": 11613.454624082908,
+      "Puttalam": 8781.449423402228,
+      "Ratnapura": 10085.917981901099,
+      "Trincomalee": 12384.966329577474,
       "national_avg": 12700.825117442262
     },
-    "dataset_version": "v4.0-authentic-sl-all-23-districts-14833rows",
-    "training_date": "2026-09-29T11:27:20.361567Z",
+    "baseline_lkr_value": 24923673.04,
+    "dataset_version": "v4.1-authentic-sl-23-districts-13399rows",
+    "dataset_sha256": "965b00d1e7408a08c33c6ea3d426d2260c8e0d6a9e2d2d63f94ef332411856b0",
+    "raw_row_count": 14833,
+    "nulls_removed": 0,
+    "duplicates_removed": 1434,
+    "cleaned_row_count": 13399,
+    "smoothing_k": 20.0,
+    "leak_free": true,
+    "training_date": "2026-12-28T08:29:29.140831Z",
     "status": "production",
-    "model_file": "pipeline_gb_v1.0.joblib",
+    "model_file": "pipeline_gb_v2.0.joblib",
+    "input_features": [
+      "area",
+      "bedrooms",
+      "bathrooms",
+      "house_age",
+      "parking",
+      "location"
+    ],
     "numeric_features": [
       "area",
       "bedrooms",
@@ -116,46 +335,46 @@
   },
   "all_model_results": [
     {
-      "model_name": "LinearRegression",
       "mae": 12293683.84,
       "rmse": 25800486.79,
       "r2": 0.3357,
-      "log_r2": 0.574
+      "log_r2": 0.574,
+      "model_name": "LinearRegression"
     },
     {
-      "model_name": "DecisionTreeRegressor",
-      "mae": 10914201.89,
-      "rmse": 24604900.7,
-      "r2": 0.3958,
-      "log_r2": 0.6271
+      "mae": 11064328.84,
+      "rmse": 24847810.26,
+      "r2": 0.3838,
+      "log_r2": 0.6135,
+      "model_name": "DecisionTreeRegressor"
     },
     {
-      "model_name": "RandomForestRegressor",
-      "mae": 10435047.21,
-      "rmse": 23652025.4,
-      "r2": 0.4417,
-      "log_r2": 0.6598
+      "mae": 10455590.63,
+      "rmse": 23680277.98,
+      "r2": 0.4404,
+      "log_r2": 0.6577,
+      "model_name": "RandomForestRegressor"
     },
     {
-      "model_name": "GradientBoostingRegressor",
-      "mae": 10348858.15,
-      "rmse": 23698147.6,
-      "r2": 0.4395,
-      "log_r2": 0.669
+      "mae": 10313048.34,
+      "rmse": 23678058.67,
+      "r2": 0.4405,
+      "log_r2": 0.6699,
+      "model_name": "GradientBoostingRegressor"
     },
     {
-      "model_name": "XGBRegressor",
-      "mae": 10517547.69,
-      "rmse": 23991258.62,
-      "r2": 0.4256,
-      "log_r2": 0.6655
+      "mae": 10539574.6,
+      "rmse": 23995948.51,
+      "r2": 0.4254,
+      "log_r2": 0.6652,
+      "model_name": "XGBRegressor"
     },
     {
-      "model_name": "LGBMRegressor",
-      "mae": 10633132.76,
-      "rmse": 24175164.13,
-      "r2": 0.4168,
-      "log_r2": 0.6604
+      "mae": 10642444.28,
+      "rmse": 24213963.38,
+      "r2": 0.4149,
+      "log_r2": 0.6593,
+      "model_name": "LGBMRegressor"
     }
   ]
 }
