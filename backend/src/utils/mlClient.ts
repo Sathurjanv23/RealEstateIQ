@@ -2,12 +2,31 @@ import axios, { AxiosError } from 'axios';
 import { logger } from './logger';
 
 const ML_SERVICE_URL = process.env.ML_SERVICE_URL || 'http://localhost:8000';
+const DEFAULT_ML_TIMEOUT_MS = 12000;
+
+export function resolveMlTimeoutMs(raw?: string): number {
+  const parsed = Number.parseInt(raw || '', 10);
+  if (!Number.isFinite(parsed) || parsed < 1000) return DEFAULT_ML_TIMEOUT_MS;
+  return Math.min(parsed, 60000);
+}
 
 const mlClient = axios.create({
   baseURL: ML_SERVICE_URL,
-  timeout: 30000,
+  timeout: resolveMlTimeoutMs(process.env.ML_SERVICE_TIMEOUT_MS),
   headers: { 'Content-Type': 'application/json' },
 });
+
+export class MlServiceError extends Error {
+  statusCode: number;
+  code: string;
+
+  constructor(message: string, statusCode = 503, code = 'ML_UNAVAILABLE') {
+    super(message);
+    this.name = 'MlServiceError';
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+}
 
 export interface MlPredictInput {
   area: number;
@@ -73,32 +92,83 @@ export function mapPredictionInterval(interval?: MlPredictionInterval | null) {
 
 /**
  * Calls the Python ML service to get a price prediction.
- * Throws a descriptive error if the service is unavailable.
+ * Throws a typed MlServiceError if the service is unavailable, times out,
+ * or returns an invalid payload. Never fabricates fallback predictions.
  */
 export async function callMlPredict(input: MlPredictInput): Promise<MlPredictResponse> {
   try {
     const response = await mlClient.post<MlPredictResponse>('/predict', input);
-    return response.data;
-  } catch (error) {
-    const axiosErr = error as AxiosError<{ detail: string }>;
-    if (axiosErr.response) {
-      const detail = axiosErr.response.data?.detail || 'Unknown ML service error';
-      logger.error(`ML service returned ${axiosErr.response.status}: ${detail}`);
-      throw new Error(`ML service error: ${detail}`);
-    } else if (axiosErr.request) {
-      logger.error('ML service unreachable:', axiosErr.message);
-      throw new Error(
-        'ML prediction service is currently unavailable. Please try again later.'
+    const data = response.data;
+    if (
+      !data ||
+      typeof data !== 'object' ||
+      typeof data.predicted_price !== 'number' ||
+      !Number.isFinite(data.predicted_price) ||
+      data.predicted_price <= 0
+    ) {
+      logger.error('ML service returned an invalid prediction payload.');
+      throw new MlServiceError(
+        'ML prediction service returned an invalid response. Please try again later.',
+        502,
+        'ML_INVALID_RESPONSE'
       );
     }
-    throw error;
+    return data;
+  } catch (error) {
+    if (error instanceof MlServiceError) {
+      throw error;
+    }
+    const axiosErr = error as AxiosError<{ detail?: string }>;
+    if (axiosErr.code === 'ECONNABORTED' || axiosErr.code === 'ETIMEDOUT') {
+      logger.error(`ML service request timed out: ${axiosErr.message}`);
+      throw new MlServiceError(
+        'ML prediction service timed out. Please try again later.',
+        504,
+        'ML_TIMEOUT'
+      );
+    }
+    if (axiosErr.response) {
+      const status = axiosErr.response.status;
+      logger.error(`ML service returned ${status}`);
+      if (status === 422 || status === 400) {
+        const detail =
+          typeof axiosErr.response.data?.detail === 'string'
+            ? axiosErr.response.data.detail
+            : 'Invalid prediction input.';
+        throw new MlServiceError(detail, 400, 'ML_VALIDATION_ERROR');
+      }
+      if (status === 503) {
+        throw new MlServiceError(
+          'ML prediction model is currently unavailable. Please try again later.',
+          503,
+          'ML_UNAVAILABLE'
+        );
+      }
+      throw new MlServiceError(
+        'ML prediction service encountered an error. Please try again later.',
+        502,
+        'ML_UPSTREAM_ERROR'
+      );
+    } else if (axiosErr.request) {
+      logger.error('ML service unreachable:', axiosErr.message);
+      throw new MlServiceError(
+        'ML prediction service is currently unavailable. Please try again later.',
+        503,
+        'ML_UNAVAILABLE'
+      );
+    }
+    throw new MlServiceError(
+      'ML prediction service is currently unavailable. Please try again later.',
+      503,
+      'ML_UNAVAILABLE'
+    );
   }
 }
 
 export async function checkMlHealth(): Promise<boolean> {
   try {
-    const resp = await mlClient.get('/health');
-    return resp.data.model_loaded === true;
+    const resp = await mlClient.get('/health', { timeout: 5000 });
+    return resp.data?.model_loaded === true;
   } catch {
     return false;
   }
@@ -106,7 +176,7 @@ export async function checkMlHealth(): Promise<boolean> {
 
 export async function getMlModelInfo(): Promise<Record<string, unknown> | null> {
   try {
-    const resp = await mlClient.get('/model-info');
+    const resp = await mlClient.get('/model-info', { timeout: 5000 });
     return resp.data;
   } catch {
     return null;
