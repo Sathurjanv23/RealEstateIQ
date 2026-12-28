@@ -117,6 +117,7 @@ describe('Auth Security Hardening (Offline Unit Tests)', () => {
 
       jest.spyOn(User, 'findOne').mockResolvedValue(null as any);
       jest.spyOn(Otp, 'findOne').mockResolvedValue(storedRecord as any);
+      jest.spyOn(Otp, 'findOneAndUpdate').mockResolvedValue({ ...storedRecord, attempts: 1 } as any);
       const findOneAndDeleteSpy = jest
         .spyOn(Otp, 'findOneAndDelete')
         .mockResolvedValue(storedRecord as any);
@@ -164,6 +165,7 @@ describe('Auth Security Hardening (Offline Unit Tests)', () => {
 
       jest.spyOn(User, 'findOne').mockResolvedValue(null as any);
       jest.spyOn(Otp, 'findOne').mockResolvedValue(storedRecord as any);
+      jest.spyOn(Otp, 'findOneAndUpdate').mockResolvedValue({ ...storedRecord, attempts: 1 } as any);
       jest.spyOn(Otp, 'findOneAndDelete').mockResolvedValue(null as any);
       const userCreateSpy = jest.spyOn(User, 'create');
 
@@ -183,7 +185,7 @@ describe('Auth Security Hardening (Offline Unit Tests)', () => {
       expect(err.code).toBe('OTP_EXPIRED');
     });
 
-    it('verifyOtpAndRegister increments attempts on wrong OTP and locks out at 5 attempts (429)', async () => {
+    it('verifyOtpAndRegister atomically increments attempts on wrong OTP and locks out at 5 attempts (429)', async () => {
       const email = 'bruteforce@example.com';
       let currentAttempts = 0;
 
@@ -198,10 +200,19 @@ describe('Auth Security Hardening (Offline Unit Tests)', () => {
             expiresAt: new Date(Date.now() + 60_000),
           })) as any
       );
-      const updateOneSpy = jest.spyOn(Otp, 'updateOne').mockImplementation(
+      const findOneAndUpdateSpy = jest.spyOn(Otp, 'findOneAndUpdate').mockImplementation(
         (() => {
+          if (currentAttempts >= 5) {
+            return Promise.resolve(null);
+          }
           currentAttempts += 1;
-          return Promise.resolve({ acknowledged: true, modifiedCount: 1 });
+          return Promise.resolve({
+            _id: 'otp-bf-1',
+            email,
+            otp: hashOtp(email, '999999'),
+            attempts: currentAttempts,
+            expiresAt: new Date(Date.now() + 60_000),
+          });
         }) as any
       );
       const deleteOneSpy = jest
@@ -224,14 +235,15 @@ describe('Auth Security Hardening (Offline Unit Tests)', () => {
         expect(err.code).toBe('INVALID_OTP');
       }
 
-      expect(updateOneSpy).toHaveBeenCalledTimes(5);
-      expect(updateOneSpy).toHaveBeenLastCalledWith(
-        { _id: 'otp-bf-1' },
-        { $inc: { attempts: 1 } }
+      expect(findOneAndUpdateSpy).toHaveBeenCalledTimes(5);
+      expect(findOneAndUpdateSpy).toHaveBeenLastCalledWith(
+        { _id: 'otp-bf-1', attempts: { $lt: 5 } },
+        { $inc: { attempts: 1 } },
+        { new: true }
       );
       expect(currentAttempts).toBe(5);
 
-      // 6th attempt must lock out even with the correct OTP
+      // 6th attempt must lock out atomically even with the correct OTP
       const lockoutReq: any = {
         body: { name: 'BF User', email, password: 'Password@123', otp: '999999' },
         ip: '127.0.0.1',
@@ -250,17 +262,18 @@ describe('Auth Security Hardening (Offline Unit Tests)', () => {
 
     it('verifyOtpAndRegister handles non-matching hash length without throwing', async () => {
       const email = 'legacy@example.com';
-      jest.spyOn(User, 'findOne').mockResolvedValue(null as any);
-      jest.spyOn(Otp, 'findOne').mockResolvedValue({
+      const legacyRecord = {
         _id: 'otp-legacy-1',
         email,
         otp: '123456', // legacy plaintext shorter than 64-byte SHA-256 hex
         attempts: 0,
         expiresAt: new Date(Date.now() + 60_000),
-      } as any);
-      const updateOneSpy = jest
-        .spyOn(Otp, 'updateOne')
-        .mockResolvedValue({ acknowledged: true, modifiedCount: 1 } as any);
+      };
+      jest.spyOn(User, 'findOne').mockResolvedValue(null as any);
+      jest.spyOn(Otp, 'findOne').mockResolvedValue(legacyRecord as any);
+      const findOneAndUpdateSpy = jest
+        .spyOn(Otp, 'findOneAndUpdate')
+        .mockResolvedValue({ ...legacyRecord, attempts: 1 } as any);
 
       const req: any = {
         body: { name: 'Legacy User', email, password: 'Password@123', otp: '123456' },
@@ -271,7 +284,7 @@ describe('Auth Security Hardening (Offline Unit Tests)', () => {
 
       await verifyOtpAndRegister(req, res, next);
 
-      expect(updateOneSpy).toHaveBeenCalledTimes(1);
+      expect(findOneAndUpdateSpy).toHaveBeenCalledTimes(1);
       expect(next).toHaveBeenCalledTimes(1);
       expect(next.mock.calls[0][0].statusCode).toBe(400);
       expect(next.mock.calls[0][0].code).toBe('INVALID_OTP');

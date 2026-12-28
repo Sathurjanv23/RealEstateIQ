@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { body, param, query } from 'express-validator';
+import rateLimit from 'express-rate-limit';
 import {
   createInquiry,
   getInquiries,
@@ -11,6 +12,20 @@ import { requireAuth, requireRole } from '../middleware/auth';
 import { validate } from '../middleware/validate';
 
 const router = Router();
+
+const publicInquiryLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number.parseInt(process.env.INQUIRY_RATE_LIMIT_MAX || '15', 10) || 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many inquiries submitted. Please try again later.',
+    code: 'RATE_LIMIT_EXCEEDED',
+  },
+});
+
+const PHONE_REGEX = /^[+]?[0-9\s\-().]{7,25}$/;
 
 const createInquiryValidation = [
   body('propertyId')
@@ -39,7 +54,10 @@ const createInquiryValidation = [
     .bail()
     .trim()
     .isLength({ min: 7, max: 25 })
-    .withMessage('Contact phone number must be between 7 and 25 characters.'),
+    .withMessage('Contact phone number must be between 7 and 25 characters.')
+    .bail()
+    .matches(PHONE_REGEX)
+    .withMessage('Contact phone number contains invalid characters.'),
   body('email')
     .optional({ values: 'falsy' })
     .isString()
@@ -118,7 +136,7 @@ const inquiryIdValidation = [
 ];
 
 // Public: Submit a viewing inquiry
-router.post('/', createInquiryValidation, validate, createInquiry);
+router.post('/', publicInquiryLimiter, createInquiryValidation, validate, createInquiry);
 
 // Admin only: View, update, and delete inquiries (contains PII)
 router.get(

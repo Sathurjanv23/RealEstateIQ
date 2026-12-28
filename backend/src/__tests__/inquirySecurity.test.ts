@@ -251,6 +251,7 @@ describe('Inquiry Security & Validation (offline unit tests)', () => {
         { propertyId: PROPERTY_ID, propertyName: 'A', name: 'Jane', phone: '0771234567' },
         { propertyId: PROPERTY_ID, propertyName: 'Villa', name: 'J', phone: '0771234567' },
         { propertyId: PROPERTY_ID, propertyName: 'Villa', name: 'Jane', phone: '123' },
+        { propertyId: PROPERTY_ID, propertyName: 'Villa', name: 'Jane', phone: 'abc-def-ghi' },
         {
           propertyId: PROPERTY_ID,
           propertyName: 'Villa',
@@ -319,7 +320,7 @@ describe('Inquiry Security & Validation (offline unit tests)', () => {
   });
 
   describe('Pagination clamping & NoSQL injection prevention', () => {
-    it('safely defaults NaN page and clamps excessive limit <= 100', async () => {
+    it('safely defaults NaN page, clamps excessive page <= 1000, and clamps limit <= 100', async () => {
       const { skipMock, limitMock } = setupFindMock([]);
       mockedInquiry.countDocuments.mockResolvedValue(0);
 
@@ -332,6 +333,13 @@ describe('Inquiry Security & Validation (offline unit tests)', () => {
       expect(res.body.data.pagination.limit).toBe(100);
       expect(skipMock).toHaveBeenCalledWith(0);
       expect(limitMock).toHaveBeenCalledWith(100);
+
+      const highPageRes = await request(app)
+        .get('/api/inquiries?page=999999&limit=10')
+        .set('Authorization', `Bearer ${adminToken}`);
+
+      expect(highPageRes.status).toBe(200);
+      expect(highPageRes.body.data.pagination.page).toBe(1000);
     });
 
     it('rejects NoSQL object injection in status and propertyId query params', async () => {

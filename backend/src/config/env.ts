@@ -19,7 +19,8 @@ export interface SeedValidationResult {
   reason?: string;
 }
 
-const isProductionEnv = (nodeEnv: string | undefined): boolean => nodeEnv === 'production';
+const isProductionEnv = (nodeEnv: string | undefined): boolean =>
+  typeof nodeEnv === 'string' && nodeEnv.trim().toLowerCase() === 'production';
 
 /**
  * Validate JWT_SECRET strength based on NODE_ENV.

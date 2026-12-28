@@ -7,6 +7,7 @@ import { emailService } from '../services/emailService';
 import { logger } from '../utils/logger';
 
 const DEFAULT_PAGE = 1;
+const MAX_PAGE = 1000;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 
@@ -138,7 +139,9 @@ export async function getInquiries(req: Request, res: Response): Promise<void> {
 
     const parsedPage = typeof page === 'string' ? parseInt(page, 10) : NaN;
     const parsedLimit = typeof limit === 'string' ? parseInt(limit, 10) : NaN;
-    const pageNum = Number.isFinite(parsedPage) ? Math.max(parsedPage, 1) : DEFAULT_PAGE;
+    const pageNum = Number.isFinite(parsedPage)
+      ? Math.min(Math.max(parsedPage, 1), MAX_PAGE)
+      : DEFAULT_PAGE;
     const limitNum = Number.isFinite(parsedLimit)
       ? Math.min(Math.max(parsedLimit, 1), MAX_LIMIT)
       : DEFAULT_LIMIT;
