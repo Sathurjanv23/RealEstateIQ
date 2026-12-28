@@ -10,8 +10,8 @@ WORKDIR /app
 ENV NODE_ENV=production
 COPY package*.json ./
 RUN npm ci --omit=dev --legacy-peer-deps && npm cache clean --force
-COPY --from=builder /app/dist ./dist
-RUN mkdir -p /app/uploads && chown -R node:node /app
+COPY --from=builder --chown=node:node /app/dist ./dist
+RUN mkdir -p /app/uploads && chown node:node /app/uploads
 USER node
 EXPOSE 5000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
