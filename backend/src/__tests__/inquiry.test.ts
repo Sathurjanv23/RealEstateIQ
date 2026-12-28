@@ -3,23 +3,36 @@ import request from 'supertest';
 import app from '../app';
 import { connectDB } from '../config/database';
 import { Inquiry } from '../models/Inquiry';
+import { User } from '../models/User';
 
 describe('Inquiry Endpoints', () => {
-  let token = '';
+  let adminToken = '';
+  let userToken = '';
   let testInquiryId = '';
+  const testUserEmail = `inquiry-rbac-user-${Date.now()}@example.com`;
+  const testUserPassword = 'User@123456';
 
   beforeAll(async () => {
     await connectDB();
-    const loginRes = await request(app)
+    const adminLoginRes = await request(app)
       .post('/api/auth/login')
       .send({ email: 'admin@realestate-iq.com', password: 'Admin@123456' });
-    token = loginRes.body.data.token;
+    adminToken = adminLoginRes.body.data.token;
+
+    await request(app)
+      .post('/api/auth/register')
+      .send({ name: 'Regular User', email: testUserEmail, password: testUserPassword });
+    const userLoginRes = await request(app)
+      .post('/api/auth/login')
+      .send({ email: testUserEmail, password: testUserPassword });
+    userToken = userLoginRes.body.data?.token || '';
   });
 
   afterAll(async () => {
     if (testInquiryId) {
       await Inquiry.findByIdAndDelete(testInquiryId);
     }
+    await User.deleteOne({ email: testUserEmail });
     await mongoose.connection.close();
   });
 
@@ -46,10 +59,40 @@ describe('Inquiry Endpoints', () => {
     testInquiryId = res.body.data.inquiry._id;
   });
 
-  it('GET /api/inquiries should return inquiry list with auth', async () => {
+  it('unauthenticated GET / PATCH / DELETE should return 401', async () => {
+    const [getRes, patchRes, deleteRes] = await Promise.all([
+      request(app).get('/api/inquiries'),
+      request(app).patch(`/api/inquiries/${testInquiryId}/status`).send({ status: 'contacted' }),
+      request(app).delete(`/api/inquiries/${testInquiryId}`),
+    ]);
+
+    expect(getRes.status).toBe(401);
+    expect(patchRes.status).toBe(401);
+    expect(deleteRes.status).toBe(401);
+  });
+
+  it('non-admin USER GET / PATCH / DELETE should return 403', async () => {
+    expect(userToken).toBeTruthy();
+    const [getRes, patchRes, deleteRes] = await Promise.all([
+      request(app).get('/api/inquiries').set('Authorization', `Bearer ${userToken}`),
+      request(app)
+        .patch(`/api/inquiries/${testInquiryId}/status`)
+        .set('Authorization', `Bearer ${userToken}`)
+        .send({ status: 'contacted' }),
+      request(app)
+        .delete(`/api/inquiries/${testInquiryId}`)
+        .set('Authorization', `Bearer ${userToken}`),
+    ]);
+
+    expect(getRes.status).toBe(403);
+    expect(patchRes.status).toBe(403);
+    expect(deleteRes.status).toBe(403);
+  });
+
+  it('GET /api/inquiries should return inquiry list with admin auth', async () => {
     const res = await request(app)
       .get('/api/inquiries')
-      .set('Authorization', `Bearer ${token}`);
+      .set('Authorization', `Bearer ${adminToken}`);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
@@ -60,7 +103,7 @@ describe('Inquiry Endpoints', () => {
   it('PATCH /api/inquiries/:id/status should update inquiry status', async () => {
     const res = await request(app)
       .patch(`/api/inquiries/${testInquiryId}/status`)
-      .set('Authorization', `Bearer ${token}`)
+      .set('Authorization', `Bearer ${adminToken}`)
       .send({ status: 'contacted' });
 
     expect(res.status).toBe(200);
@@ -71,7 +114,7 @@ describe('Inquiry Endpoints', () => {
   it('DELETE /api/inquiries/:id should delete an inquiry', async () => {
     const res = await request(app)
       .delete(`/api/inquiries/${testInquiryId}`)
-      .set('Authorization', `Bearer ${token}`);
+      .set('Authorization', `Bearer ${adminToken}`);
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);

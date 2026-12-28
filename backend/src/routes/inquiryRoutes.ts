@@ -1,15 +1,149 @@
 import { Router } from 'express';
-import { createInquiry, getInquiries, updateInquiryStatus, deleteInquiry } from '../controllers/inquiryController';
-import { requireAuth } from '../middleware/auth';
+import { body, param, query } from 'express-validator';
+import {
+  createInquiry,
+  getInquiries,
+  updateInquiryStatus,
+  deleteInquiry,
+} from '../controllers/inquiryController';
+import { INQUIRY_STATUSES } from '../models/Inquiry';
+import { requireAuth, requireRole } from '../middleware/auth';
+import { validate } from '../middleware/validate';
 
 const router = Router();
 
-// Public: Submit a viewing inquiry
-router.post('/', createInquiry);
+const createInquiryValidation = [
+  body('propertyId')
+    .isString()
+    .withMessage('Property ID is required.')
+    .bail()
+    .isMongoId()
+    .withMessage('Invalid propertyId.'),
+  body('propertyName')
+    .isString()
+    .withMessage('Property name is required.')
+    .bail()
+    .trim()
+    .isLength({ min: 2, max: 200 })
+    .withMessage('Property name must be between 2 and 200 characters.'),
+  body('name')
+    .isString()
+    .withMessage('Inquirer name is required.')
+    .bail()
+    .trim()
+    .isLength({ min: 2, max: 100 })
+    .withMessage('Inquirer name must be between 2 and 100 characters.'),
+  body('phone')
+    .isString()
+    .withMessage('Contact phone number is required.')
+    .bail()
+    .trim()
+    .isLength({ min: 7, max: 25 })
+    .withMessage('Contact phone number must be between 7 and 25 characters.'),
+  body('email')
+    .optional({ values: 'falsy' })
+    .isString()
+    .withMessage('Email must be a string.')
+    .bail()
+    .trim()
+    .isEmail()
+    .withMessage('Please provide a valid email address.')
+    .bail()
+    .normalizeEmail(),
+  body('preferredDate')
+    .optional({ values: 'falsy' })
+    .isString()
+    .withMessage('Preferred date must be a string.')
+    .bail()
+    .trim()
+    .isLength({ max: 50 })
+    .withMessage('Preferred date must be at most 50 characters.'),
+  body('message')
+    .optional({ values: 'falsy' })
+    .isString()
+    .withMessage('Message must be a string.')
+    .bail()
+    .trim()
+    .isLength({ max: 1000 })
+    .withMessage('Message must be at most 1000 characters.'),
+  body('propertyLocation')
+    .optional({ values: 'falsy' })
+    .isString()
+    .withMessage('Property location must be a string.')
+    .bail()
+    .trim()
+    .isLength({ max: 150 })
+    .withMessage('Property location must be at most 150 characters.'),
+];
 
-// Protected: View, update and delete inquiries (agents / admin)
-router.get('/', requireAuth, getInquiries);
-router.patch('/:id/status', requireAuth, updateInquiryStatus);
-router.delete('/:id', requireAuth, deleteInquiry);
+const listInquiriesValidation = [
+  query('status')
+    .optional()
+    .isString()
+    .withMessage('Invalid status filter.')
+    .bail()
+    .isIn(INQUIRY_STATUSES)
+    .withMessage('Invalid status. Must be one of: new, contacted, resolved, cancelled.'),
+  query('propertyId')
+    .optional()
+    .isString()
+    .withMessage('Invalid propertyId filter.')
+    .bail()
+    .isMongoId()
+    .withMessage('Invalid propertyId filter.'),
+];
+
+const updateStatusValidation = [
+  param('id')
+    .isString()
+    .withMessage('Invalid inquiry ID.')
+    .bail()
+    .isMongoId()
+    .withMessage('Invalid inquiry ID.'),
+  body('status')
+    .isString()
+    .withMessage('Status is required.')
+    .bail()
+    .isIn(INQUIRY_STATUSES)
+    .withMessage('Invalid status. Must be one of: new, contacted, resolved, cancelled.'),
+];
+
+const inquiryIdValidation = [
+  param('id')
+    .isString()
+    .withMessage('Invalid inquiry ID.')
+    .bail()
+    .isMongoId()
+    .withMessage('Invalid inquiry ID.'),
+];
+
+// Public: Submit a viewing inquiry
+router.post('/', createInquiryValidation, validate, createInquiry);
+
+// Admin only: View, update, and delete inquiries (contains PII)
+router.get(
+  '/',
+  requireAuth,
+  requireRole('ADMIN'),
+  listInquiriesValidation,
+  validate,
+  getInquiries
+);
+router.patch(
+  '/:id/status',
+  requireAuth,
+  requireRole('ADMIN'),
+  updateStatusValidation,
+  validate,
+  updateInquiryStatus
+);
+router.delete(
+  '/:id',
+  requireAuth,
+  requireRole('ADMIN'),
+  inquiryIdValidation,
+  validate,
+  deleteInquiry
+);
 
 export default router;
