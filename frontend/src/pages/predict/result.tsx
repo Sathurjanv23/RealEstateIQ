@@ -86,7 +86,7 @@ export default function PredictionResultPage() {
     ? Math.round((predictionInterval.level ?? 0.9) * 100)
     : null;
 
-  const certId = prediction._id ? `RIQ-${prediction._id.slice(-8).toUpperCase()}` : 'RIQ-CERT';
+  const certId = prediction._id ? `RIQ-${prediction._id.slice(-8).toUpperCase()}` : 'RIQ-EST';
   const valuationWhatsappUrl = getValuationWhatsAppUrl({
     certificateId: certId,
     location: inputFeatures?.location || 'Colombo',
@@ -145,7 +145,7 @@ export default function PredictionResultPage() {
               </p>
             )}
 
-            {pricePerSqft && (
+            {pricePerSqft != null && Number.isFinite(pricePerSqft) && (
               <p className="text-sm font-semibold text-neutral-400 mb-5">
                 {formatPrice(pricePerSqft)} per square foot
               </p>
@@ -226,7 +226,7 @@ export default function PredictionResultPage() {
           {/* Sri Lanka Home Loan & Mortgage EMI Calculator 🧮 */}
           <MortgageCalculator
             initialPrice={Math.round(predictedPrice)}
-            propertyTitle={`Valuation Certificate (${inputFeatures.location})`}
+            propertyTitle={`Valuation Estimate Summary (${inputFeatures.location})`}
             location={inputFeatures.location}
           />
 
