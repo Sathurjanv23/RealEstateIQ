@@ -28,6 +28,7 @@ export function initKeepAlive(): void {
       const client = fullUrl.startsWith('https') ? https : http;
 
       const req = client.get(fullUrl, (res) => {
+        res.resume();
         if (res.statusCode === 200) {
           logger.info(`[KeepAlive] Ping success for ${serviceName} (${res.statusCode})`);
         } else {
@@ -50,14 +51,16 @@ export function initKeepAlive(): void {
   };
 
   // Initial ping 45 seconds after server startup
-  setTimeout(() => {
+  const initialTimer = setTimeout(() => {
     pingUrl(backendUrl, 'Backend API');
     pingUrl(mlUrl, 'ML Engine API');
   }, 45000);
+  initialTimer.unref();
 
   // Subsequent pings every 10 minutes
-  setInterval(() => {
+  const intervalTimer = setInterval(() => {
     pingUrl(backendUrl, 'Backend API');
     pingUrl(mlUrl, 'ML Engine API');
   }, PING_INTERVAL_MS);
+  intervalTimer.unref();
 }
