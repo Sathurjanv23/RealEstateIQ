@@ -6,9 +6,9 @@
 [![Backend API](https://img.shields.io/badge/Backend_API-realestateiq--1.onrender.com-00B4D8?style=for-the-badge&logo=render&logoColor=white)](https://realestateiq-1.onrender.com/health)
 [![ML Engine API](https://img.shields.io/badge/ML_Engine-realestateiq--8b3k.onrender.com-10B981?style=for-the-badge&logo=fastapi&logoColor=white)](https://realestateiq-8b3k.onrender.com/health)
 [![MongoDB Atlas](https://img.shields.io/badge/Database-MongoDB_Atlas_Cloud-47A248?style=for-the-badge&logo=mongodb&logoColor=white)](https://www.mongodb.com/atlas)
-[![ML Model R² Score](https://img.shields.io/badge/ML_R²_Score-0.4395-purple?style=for-the-badge&logo=scikitlearn&logoColor=white)](https://scikit-learn.org)
+[![ML Model R² Score](https://img.shields.io/badge/ML_Raw_R²-0.4405-purple?style=for-the-badge&logo=scikitlearn&logoColor=white)](https://scikit-learn.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.6-blue?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![Next.js](https://img.shields.io/badge/Next.js-15.0-black?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org)
+[![Next.js](https://img.shields.io/badge/Next.js-16.5-black?style=for-the-badge&logo=next.js&logoColor=white)](https://nextjs.org)
 [![Python](https://img.shields.io/badge/Python-3.12-yellow?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org)
 
 **An enterprise-grade Full-Stack + Machine Learning PropTech platform delivering automated fair-market property valuations, explainable AI analytics (SHAP), dynamic market intelligence, and end-to-end real estate transaction management across Sri Lanka's 23 administrative districts and global jurisdictions.**
@@ -43,7 +43,7 @@
 Real estate transactions in Sri Lanka and emerging South Asian markets have traditionally suffered from extreme market opacity, arbitrary property pricing, lack of centralized comparable transaction databases, and high appraisal latency from manual survey processes. Buyers, sellers, and expatriate investors frequently make high-stakes financial decisions based on fragmented hearsay rather than empirical market data.
 
 **RealEstateIQ solves this structural problem by combining:**
-* **Authentic Data Foundations:** Trained on 14,800+ real property transactions from Kaggle covering 23 Sri Lankan administrative districts.
+* **Sri Lanka Housing Listings Dataset:** Trained on `13,399` deduplicated rows (`14,833` raw rows, `1,434` exact duplicates removed) across Sri Lankan districts (note: `parking` and `house_age` are synthetically derived in `fetch_real_dataset.py`, and commercial dataset licensing requires verification before launch — see [`docs/ml/dataset-provenance.md`](docs/ml/dataset-provenance.md)).
 * **Algorithmic Transparency:** Employs an optimized Gradient Boosting Regressor paired with SHAP (SHapley Additive exPlanations) to demystify property price drivers down to the exact rupee value.
 * **Full-Lifecycle Transaction Operations:** Integrates live property discovery, Leaflet geolocation mapping, multi-image CDN uploads, formal purchase offer negotiation, rental applications, automated email alerts, and PayHere checkout monetization.
 * **Multi-Jurisdiction Readiness:** Seamlessly handles localized currency conversion (LKR, USD, GBP, AED, AUD), native land units (Perches, Acres, Sq.Ft, Sq.M), Sri Lanka stamp duty/notarial legal cost breakdown, and trilingual interface support (English, தமிழ், සිංහල).
@@ -97,7 +97,7 @@ flowchart TD
 
 * **Zero Direct Client-to-ML Access:** The Next.js frontend never interfaces with the Python ML service directly. All valuation requests are routed through the Node.js API Gateway, which enforces rate limiting, schema validation, authentication checks, audit logging, and payload sanitization.
 * **Stateless Token Authentication:** User sessions rely on JSON Web Tokens (JWT) signed with HMAC-SHA256, allowing backend nodes to scale horizontally without session synchronization bottlenecks.
-* **Asynchronous Offloading & Cold-Start Resilience:** The Node.js gateway incorporates timeout boundaries and fallback heuristics. If the Python microservice is experiencing a cold start on free-tier hosting, the user is provided with clear operational feedback or cached district averages.
+* **Upstream Failure Safety:** The Node.js gateway enforces configurable timeouts (`ML_SERVICE_TIMEOUT_MS`), validates finite positive prediction payloads, and returns typed `502`/`503`/`504` errors when the ML service is unavailable — it never fabricates fallback predictions.
 * **Cloudinary Streaming Pipeline:** Property imagery uploaded via `multipart/form-data` is held in memory through `multer.memoryStorage()` and streamed directly into Cloudinary without touching local container disks, preserving ephemerality in production environments.
 
 ---
@@ -111,7 +111,7 @@ flowchart TD
   * Price Per Square Foot metric.
   * Lower and Upper Confidence Range boundaries (simulating market negotiation tolerance).
   * Confidence Reliability Grade (`High`, `Medium`, `Standard`) derived from variance in regional training density.
-* **Downloadable Appraisal Certificates:** Generates branded, verifiable PDF valuation certificates complete with timestamp, system validation hash, and visual verification QR codes using `jspdf` and `qrcode`.
+* **Downloadable Estimate Summary PDF:** Generates a branded automated ML valuation estimate summary PDF with reference checksum and QR link (estimate only — not a statutory or certified bank appraisal).
 
 ### 2. Explainable AI (XAI) with SHAP Waterfall Attribution
 * Solves the traditional real estate appraisal "black-box" dilemma by decomposing the model's prediction relative to the national baseline property valuation.
@@ -159,7 +159,7 @@ flowchart TD
 
 ### 10. Enterprise Admin Control Center & Audit Governance
 * **RBAC Hierarchy:** Strict role-based access control protecting administrative routes (`USER` vs. `ADMIN`).
-* **Governance Audit Logging:** Tamper-evident recording of every critical system operation (logins, property creations, role changes, price predictions) capturing client IP addresses, user agents, and action payloads.
+* **Governance Audit Logging:** Structured audit recording of key system operations (logins, property changes, role changes, predictions, DSAR exports/deletions) capturing actor ID and IP address.
 * **ML Model Life-Cycle Management:** Dashboard to review deployed ML algorithms, verify active versions, view test metrics (R², MAE, RMSE), and toggle production stages (`development`, `staging`, `production`, `archived`).
 * **Dataset Management:** Audit catalog tracking uploaded Kaggle training datasets, row counts, feature distributions, and version tags.
 
@@ -195,7 +195,9 @@ Four regression pipelines were evaluated using 5-fold cross-validation on an 80/
 | v1.0 | Multiple Linear Regression | 4 Key Urban Hubs | 0.3120 | 0.5210 | LKR 14,200,000 | Baseline |
 | v2.0 | Ridge Regularized Regression | 4 Key Urban Hubs | 0.3185 | 0.5340 | LKR 13,850,000 | Evaluated |
 | v3.0 | Random Forest Regressor | All 23 Districts | 0.3870 | 0.6120 | LKR 11,450,000 | Candidate |
-| **v4.0 (Production)** | **Gradient Boosting Regressor (GBR)** | **All 23 Districts** | **0.4395** | **0.6690** | **LKR 10,348,858** | **🏆 Live in Prod** |
+| **v2.0 (Production)** | **Gradient Boosting Regressor (`GB-v2.0`)** | **23 Districts (skewed to Colombo/Gampaha)** | **0.4405** | **0.6699** | **LKR 10,313,048** | **Active (`pipeline_gb_v2.0.joblib`)** |
+
+> **Honest Limitations:** Holdout raw R² is `0.4405` (log-target R² `0.6699`), 80% OOF residual quantile interval achieved `79.81%` empirical test coverage, and `parking`/`house_age` columns are synthetically derived. Sparse districts return `low_data_warning: true`. See [`docs/ml/dataset-provenance.md`](docs/ml/dataset-provenance.md).
 
 ### 4. Feature Importance Distribution (GBR Model)
 Based on feature attributions extracted from the production pipeline:
@@ -212,8 +214,8 @@ Based on feature attributions extracted from the production pipeline:
 ## 🛠️ Technology Stack
 
 ### Frontend Client Tier
-* **Framework:** Next.js 15 (Pages Router)
-* **Library:** React 18 / 19, React DOM
+* **Framework:** Next.js 16 (Pages Router)
+* **Library:** React 18, React DOM
 * **Language:** TypeScript 5.6
 * **Styling:** Tailwind CSS 3.4, PostCSS, Autoprefixer
 * **Data Fetching & State:** TanStack React Query v5, Axios
@@ -226,7 +228,7 @@ Based on feature attributions extracted from the production pipeline:
 ### Backend API Gateway Tier
 * **Runtime & Framework:** Node.js 20 LTS, Express.js 4.21
 * **Language:** TypeScript 5.6 (`ts-node-dev` for development, `tsc` for production build)
-* **Database & ODM:** MongoDB Atlas Cloud, Mongoose 8.7
+* **Database & ODM:** MongoDB Atlas Cloud, Mongoose 9
 * **Security & Hardening:** Helmet 8.0, CORS, Express-Rate-Limit 7.4
 * **Authentication:** JSON Web Tokens (`jsonwebtoken`), `bcryptjs` (salted password hashing), Google Auth Library (OAuth 2.0)
 * **Input Validation:** Express-Validator 7.2
@@ -236,7 +238,7 @@ Based on feature attributions extracted from the production pipeline:
 * **Hosting:** Render Web Service (Singapore)
 
 ### Machine Learning Inference Tier
-* **Framework:** FastAPI 0.115, Uvicorn 0.30 (ASGI Engine)
+* **Framework:** FastAPI 0.165, Uvicorn (ASGI Engine)
 * **Language:** Python 3.12
 * **Data Science & ML Libraries:** Scikit-learn 1.6, Pandas 2.2, NumPy 2.1, Joblib 1.4
 * **Explainability (XAI):** SHAP 0.46
@@ -555,14 +557,9 @@ This automatically builds and orchestrates:
 
 ---
 
-## 🔑 Demo Credentials & Seeding
+## 🔑 Seeding Local / Test Databases
 
-Running `npm run seed` inside the `backend/` directory populates the database with realistic sample listings across Colombo, Kandy, and Galle, as well as two pre-configured user accounts:
-
-| Role | Email Address | Password | Permissions |
-|---|---|---|---|
-| **System Administrator** | `admin@realestate-iq.com` | `Admin@123456` | Access to `/admin`, audit logs, model controls, user management |
-| **Standard User / Buyer** | `demo@realestate-iq.com` | `User@123456` | Property search, valuation runs, offers, inquiries, saved listings |
+Seeding is unconditionally blocked when `NODE_ENV=production` and requires explicit `ALLOW_SEED=true` for non-local MongoDB URIs. Outside `NODE_ENV=test`, `npm run seed` requires explicit `SEED_ADMIN_PASSWORD` and `SEED_USER_PASSWORD` environment variables (minimum 12 characters each). Do **not** commit or publish reusable passwords in source code or documentation.
 
 ---
 
@@ -594,10 +591,9 @@ npm run lint      # Runs Next.js code analysis
 npm run build     # Verifies production SSG / SSR compilation
 ```
 
-### Enterprise QA Reports Summary
-* **Security & Vulnerability Audit:** Evaluated against OWASP Top 10; confirms rate limiting against brute force, parameterized Mongoose queries preventing NoSQL injection, and secure HTTP headers via Helmet.
-* **API Benchmark Testing:** 99.4% pass rate across 50+ backend endpoint tests with sub-120ms response latencies.
-* **Accessibility (a11y):** Tested against WCAG 2.1 AA standards for contrast ratios, aria-labels, and keyboard navigation.
+### CI/CD Verification Summary
+* **Required GitHub Actions Checks (6):** `Backend Build & Test Suite` (incl. live MongoDB 7), `ML Service Test Suite` (incl. leak-free retrain & regression invariants), `Frontend Typecheck & Build` (incl. `en`/`ta`/`si` i18n parity check), `Docker Compose Validation`, `Secret Pattern Check` (`gitleaks`), and `Dependency Vulnerability Audit` (0 CVEs at time of PR #53).
+* **Open Pre-Launch Items:** Staging PayHere sandbox IPN acceptance (`docs/acceptance/payhere-sandbox-checklist.md`), dataset license verification (`docs/ml/dataset-provenance.md`), Playwright E2E suite, manual WCAG accessibility audit, and owner release approval by Sathurjan.
 * **Responsive Layout Testing:** Validated across mobile viewport sizes (375px, 414px), tablets (768px), and high-resolution desktop displays (1920px+).
 
 ---
