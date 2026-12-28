@@ -1,5 +1,6 @@
 # render.yaml — RealEstateIQ production services on Render.com
 # Deploy: https://dashboard.render.com -> New -> Blueprint -> point to this repo
+# NOTE: Set CORS_ORIGIN to the exact production frontend URL (never "*" with credentials).
 
 services:
   # ── Python FastAPI ML Service ────────────────────────────────────────────────
@@ -15,6 +16,8 @@ services:
     envVars:
       - key: PORT
         value: "8000"
+      - key: ALLOWED_ORIGINS
+        sync: false
 
   # ── Node.js Backend API ─────────────────────────────────────────────────────
   - type: web
@@ -40,7 +43,17 @@ services:
       - key: ML_SERVICE_URL
         sync: false
       - key: CORS_ORIGIN
-        value: "*"
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: BACKEND_URL
+        sync: false
+      - key: PAYHERE_MERCHANT_ID
+        sync: false
+      - key: PAYHERE_MERCHANT_SECRET
+        sync: false
+      - key: PAYHERE_SANDBOX
+        value: "false"
       - key: LOG_LEVEL
         value: "info"
       - key: SMTP_HOST

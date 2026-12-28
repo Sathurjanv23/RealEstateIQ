@@ -1,6 +1,22 @@
-version: '3.9'
-
 services:
+  # ── Isolated MongoDB Service ─────────────────────────────────────────────────
+  mongodb:
+    image: mongo:7
+    container_name: realestate_iq_mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_DATABASE: realestate_iq
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - realestate_net
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand('ping').ok"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
   # ── Python ML Service ────────────────────────────────────────────────────────
   ml-service:
     build:
@@ -9,18 +25,18 @@ services:
     container_name: realestate_iq_ml
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       PORT: "8000"
-      ALLOWED_ORIGINS: "http://localhost:5000,http://backend:5000"
+      ALLOWED_ORIGINS: "http://backend:5000,http://localhost:5000"
     networks:
       - realestate_net
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 20s
+      start_period: 25s
 
   # ── Node.js Backend ──────────────────────────────────────────────────────────
   backend:
@@ -30,16 +46,23 @@ services:
     container_name: realestate_iq_backend
     restart: unless-stopped
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     environment:
-      NODE_ENV: production
+      NODE_ENV: "${NODE_ENV:-production}"
       PORT: "5000"
-      MONGO_URI: "${MONGO_URI:-mongodb://localhost:27017/realestate_iq}"
+      MONGO_URI: "${MONGO_URI:-mongodb://mongodb:27017/realestate_iq}"
+      MONGODB_URI: "${MONGODB_URI:-mongodb://mongodb:27017/realestate_iq}"
       ML_SERVICE_URL: "http://ml-service:8000"
-      JWT_SECRET: "${JWT_SECRET:-change-this-in-production}"
-      JWT_EXPIRES_IN: "7d"
+      JWT_SECRET: "${JWT_SECRET:?JWT_SECRET must be set to a strong random secret}"
+      JWT_EXPIRES_IN: "${JWT_EXPIRES_IN:-7d}"
       CORS_ORIGIN: "${CORS_ORIGIN:-http://localhost:3000}"
       LOG_LEVEL: "${LOG_LEVEL:-info}"
+      FRONTEND_URL: "${FRONTEND_URL:-http://localhost:3000}"
+      BACKEND_URL: "${BACKEND_URL:-http://localhost:5000}"
+      # Payment gateway — configure via .env or secret manager (never commit real keys)
+      PAYHERE_MERCHANT_ID: "${PAYHERE_MERCHANT_ID:-}"
+      PAYHERE_MERCHANT_SECRET: "${PAYHERE_MERCHANT_SECRET:-}"
+      PAYHERE_SANDBOX: "${PAYHERE_SANDBOX:-false}"
       # SMTP — set in .env file or CI/CD secrets
       SMTP_HOST: "${SMTP_HOST:-}"
       SMTP_PORT: "${SMTP_PORT:-587}"
@@ -50,18 +73,25 @@ services:
       CLOUDINARY_CLOUD_NAME: "${CLOUDINARY_CLOUD_NAME:-}"
       CLOUDINARY_API_KEY: "${CLOUDINARY_API_KEY:-}"
       CLOUDINARY_API_SECRET: "${CLOUDINARY_API_SECRET:-}"
+      # Google OAuth
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
     volumes:
       # Persist local uploads when Cloudinary is NOT configured (dev only)
       - backend_uploads:/app/uploads
     depends_on:
-      - ml-service
+      mongodb:
+        condition: service_healthy
+      ml-service:
+        condition: service_healthy
     networks:
       - realestate_net
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 10s
       retries: 3
+      start_period: 20s
 
   # ── Next.js Frontend ─────────────────────────────────────────────────────────
   frontend:
@@ -70,19 +100,28 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-http://localhost:5000}"
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: "${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}"
     container_name: realestate_iq_frontend
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-http://localhost:5000}"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     networks:
       - realestate_net
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
 
 volumes:
   backend_uploads:
+  mongo_data:
 
 networks:
   realestate_net:
