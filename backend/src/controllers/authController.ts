@@ -5,6 +5,12 @@ import jwt from 'jsonwebtoken';
 import { OAuth2Client } from 'google-auth-library';
 import { User } from '../models/User';
 import { Otp } from '../models/Otp';
+import { SavedProperty } from '../models/SavedProperty';
+import { Prediction } from '../models/Prediction';
+import { Property } from '../models/Property';
+import { Offer } from '../models/Offer';
+import { RentalApplication } from '../models/RentalApplication';
+import { Payment } from '../models/Payment';
 import { emailService } from '../services/emailService';
 import { audit } from '../utils/auditLogger';
 import { createError } from '../middleware/errorHandler';
@@ -148,6 +154,158 @@ export const logout = async (
       });
     }
     res.json({ success: true, data: { message: 'Logged out successfully.' } });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const DELETE_ACCOUNT_CONFIRMATION = 'DELETE MY ACCOUNT';
+
+// ── Export Authenticated User Data (PDPA / DSAR) ────────────────────────────
+export const exportMyData = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) {
+      next(createError('Not authenticated.', 401, 'AUTH_REQUIRED'));
+      return;
+    }
+
+    const userId = req.user._id;
+    const [savedProperties, predictions, properties, offers, rentalApplications, payments] =
+      await Promise.all([
+        SavedProperty.find({ userId }).lean(),
+        Prediction.find({ userId }).lean(),
+        Property.find({ createdBy: userId }).lean(),
+        Offer.find({ buyerId: userId }).lean(),
+        RentalApplication.find({ tenantId: userId }).lean(),
+        Payment.find({ userId })
+          .select('orderId amount currency packageType status entitlementStatus paidAt createdAt')
+          .lean(),
+      ]);
+
+    await audit({
+      userId: userId.toString(),
+      action: 'USER_DATA_EXPORT',
+      resource: 'users',
+      resourceId: userId.toString(),
+      ipAddress: req.ip as string | undefined,
+    });
+
+    res.json({
+      success: true,
+      data: {
+        exportedAt: new Date().toISOString(),
+        profile: {
+          id: req.user._id,
+          name: req.user.name,
+          email: req.user.email,
+          role: req.user.role,
+          avatar: req.user.avatar,
+          isVerifiedAgent: req.user.isVerifiedAgent ?? false,
+          subscriptionTier: req.user.subscriptionTier ?? 'free',
+          createdAt: req.user.createdAt,
+        },
+        savedProperties,
+        predictions,
+        properties,
+        offers,
+        rentalApplications,
+        payments,
+        retentionNote:
+          'Financial payment references are retained where required by tax and accounting law.',
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// ── Self-Service Account Deletion (PDPA / DSAR) ─────────────────────────────
+export const deleteMyAccount = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) {
+      next(createError('Not authenticated.', 401, 'AUTH_REQUIRED'));
+      return;
+    }
+
+    const userId = req.user._id;
+    const user = await User.findById(userId).select('+passwordHash');
+    if (!user) {
+      next(createError('Account not found.', 404, 'NOT_FOUND'));
+      return;
+    }
+
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const confirmation =
+      typeof req.body?.confirmation === 'string' ? req.body.confirmation.trim() : '';
+
+    if (user.passwordHash) {
+      if (!password) {
+        next(
+          createError(
+            'Current password is required to delete your account.',
+            400,
+            'PASSWORD_REQUIRED'
+          )
+        );
+        return;
+      }
+      const matches = await user.comparePassword(password);
+      if (!matches) {
+        next(createError('Invalid password.', 401, 'INVALID_CREDENTIALS'));
+        return;
+      }
+    } else if (confirmation !== DELETE_ACCOUNT_CONFIRMATION) {
+      next(
+        createError(
+          `Confirmation phrase "${DELETE_ACCOUNT_CONFIRMATION}" is required for OAuth account deletion.`,
+          400,
+          'CONFIRMATION_REQUIRED'
+        )
+      );
+      return;
+    }
+
+    await Promise.all([
+      SavedProperty.deleteMany({ userId }),
+      Prediction.deleteMany({ userId }),
+      Otp.deleteMany({ email: user.email }),
+      // Retain immutable payment ledger records for tax/audit rules, scrubbing contact PII
+      Payment.updateMany(
+        { userId },
+        {
+          $set: {
+            customerDetails: { name: '[DELETED]', email: 'deleted@invalid.local' },
+          },
+        }
+      ),
+    ]);
+
+    await User.deleteOne({ _id: userId });
+
+    await audit({
+      userId: userId.toString(),
+      action: 'USER_SELF_DELETE',
+      resource: 'users',
+      resourceId: userId.toString(),
+      ipAddress: req.ip as string | undefined,
+    });
+
+    res.json({
+      success: true,
+      data: {
+        message: 'Account deleted and personal records removed.',
+        retentionNote:
+          'Anonymized payment ledger references are retained where required by financial regulations.',
+      },
+    });
   } catch (err) {
     next(err);
   }

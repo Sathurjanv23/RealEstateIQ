@@ -5,6 +5,8 @@ import {
   login,
   logout,
   getMe,
+  exportMyData,
+  deleteMyAccount,
   googleAuth,
   sendRegistrationOtp,
   verifyOtpAndRegister,
@@ -93,5 +95,7 @@ router.post(
 
 router.post('/logout', requireAuth, logout);
 router.get('/me', requireAuth, getMe);
+router.get('/export-data', requireAuth, exportMyData);
+router.delete('/me', requireAuth, deleteMyAccount);
 
 export default router;
