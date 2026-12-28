@@ -4,17 +4,30 @@ on:
   push:
     branches:
       - main
+      - dev
       - 'feat/**'
+      - 'fix/**'
+      - 'ci/**'
+      - 'chore/**'
       - 'release/**'
   pull_request:
     branches:
       - main
+      - dev
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  # ── Backend CI: Lint, TypeScript Build & Unit Tests ───────────────
+  # ── Backend CI: TypeScript Build, Integration Tests & MongoDB ─────────────
   backend-test:
-    name: Backend Test Suite
+    name: Backend Build & Test Suite
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     services:
       mongodb:
@@ -44,26 +57,24 @@ jobs:
 
       - name: Wait for MongoDB to be healthy
         run: |
-          echo "Waiting for MongoDB..."
           for i in $(seq 1 30); do
             if mongosh --quiet --eval "db.runCommand('ping').ok" mongodb://127.0.0.1:27017 | grep -q 1; then
               echo "MongoDB is ready!"
-              break
+              exit 0
             fi
-            echo "Attempt $i: MongoDB not ready yet..."
             sleep 2
           done
+          echo "MongoDB failed to become ready in time."
+          exit 1
 
       - name: Seed Test MongoDB
         working-directory: backend
         env:
           MONGODB_URI: mongodb://127.0.0.1:27017/realestate_iq
           MONGO_URI: mongodb://127.0.0.1:27017/realestate_iq
-          JWT_SECRET: ci-test-secret-123456789
-        run: |
-          echo "Running seed script..."
-          npm run seed
-          echo "Seed completed with exit code: $?"
+          NODE_ENV: test
+          JWT_SECRET: ci-test-secret-1234567890-abcdef1234567890
+        run: npm run seed
 
       - name: Build Backend (TypeScript)
         working-directory: backend
@@ -74,13 +85,13 @@ jobs:
         env:
           MONGODB_URI: mongodb://127.0.0.1:27017/realestate_iq
           MONGO_URI: mongodb://127.0.0.1:27017/realestate_iq
-          JWT_SECRET: ci-test-secret-123456789
+          JWT_SECRET: ci-test-secret-1234567890-abcdef1234567890
           JWT_EXPIRES_IN: 7d
           NODE_ENV: test
-          # Dummy client ID so Google auth attempts verification (→ 401) instead of short-circuit (→ 500)
           GOOGLE_CLIENT_ID: "000000000000-ci-test-dummy.apps.googleusercontent.com"
           GOOGLE_CLIENT_SECRET: "dummy-secret-ci"
-          # SMTP left empty — emailService falls back to log transport in tests
+          PAYHERE_MERCHANT_ID: ""
+          PAYHERE_MERCHANT_SECRET: ""
           SMTP_HOST: ""
           SMTP_PORT: "587"
           SMTP_USER: ""
@@ -91,17 +102,18 @@ jobs:
           CLOUDINARY_API_SECRET: ""
         run: npm test
 
-  # ── ML Service CI: Python Dependencies & Model Tests ──────────────
+  # ── ML Service CI: Python Dependencies, Reproducible Training & Tests ─────
   ml-service-test:
     name: ML Service Test Suite
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Install System Dependencies (OpenMP for LightGBM/XGBoost)
-        run: sudo apt-get update && sudo apt-get install -y libgomp1
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgomp1
 
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
@@ -114,7 +126,7 @@ jobs:
         working-directory: ml-service
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest
+          pip install -r requirements.txt pytest httpx
 
       - name: Train and Verify ML Model in Runner
         working-directory: ml-service
@@ -124,10 +136,11 @@ jobs:
         working-directory: ml-service
         run: pytest tests/ -v
 
-  # ── Frontend CI: Next.js TypeScript Build ────────────────────────
+  # ── Frontend CI: Next.js TypeScript Check & Production Build ──────────────
   frontend-build:
     name: Frontend Typecheck & Build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -144,9 +157,34 @@ jobs:
         working-directory: frontend
         run: npm ci --legacy-peer-deps
 
+      - name: TypeScript Validation
+        working-directory: frontend
+        run: npm test
+
       - name: Build Next.js Application
         working-directory: frontend
         env:
           NEXT_PUBLIC_API_URL: http://localhost:5000
-          NEXT_PUBLIC_GOOGLE_CLIENT_ID: "1057402952960-juqhht2uh0b1t4krf1kj9gr17urpekdi.apps.googleusercontent.com"
+          NEXT_PUBLIC_GOOGLE_CLIENT_ID: ""
         run: npm run build
+
+  # ── Docker Compose & Container Configuration Validation ───────────────────
+  docker-validate:
+    name: Docker Compose Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Docker Compose Configuration
+        env:
+          JWT_SECRET: ci-compose-validation-placeholder-not-used-in-prod-32chars
+        run: docker compose config --quiet
+
+      - name: Check Dockerfiles with Hadolint (if present) or Basic Build Check
+        run: |
+          docker build -t realestateiq-backend:ci ./backend
+          docker build -t realestateiq-ml:ci ./ml-service
+          docker build --build-arg NEXT_PUBLIC_API_URL=http://localhost:5000 -t realestateiq-frontend:ci ./frontend
