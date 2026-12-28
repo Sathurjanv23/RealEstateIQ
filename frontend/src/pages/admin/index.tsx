@@ -82,8 +82,8 @@ export default function AdminDashboardPage() {
                 {[
                   { label: 'Model Version', value: metrics.activeModel.version },
                   { label: 'Algorithm', value: metrics.activeModel.algorithm },
-                  { label: 'Calibration R²', value: metrics.activeModel.r2?.toFixed(4) ?? '0.9965' },
-                  { label: 'Mean Abs Error', value: metrics.activeModel.mae ? `Rs. ${Math.round(metrics.activeModel.mae).toLocaleString()}` : 'Rs. 8,127' },
+                  { label: 'Calibration R²', value: metrics.activeModel.r2 != null ? metrics.activeModel.r2.toFixed(4) : '—' },
+                  { label: 'Mean Abs Error', value: metrics.activeModel.mae != null ? `Rs. ${Math.round(metrics.activeModel.mae).toLocaleString()}` : '—' },
                 ].map((stat) => (
                   <div key={stat.label} className="p-4 rounded-xl bg-[#090D14] border border-white/[0.08] text-center">
                     <p className="text-[10px] uppercase font-bold text-neutral-400 mb-1">{stat.label}</p>

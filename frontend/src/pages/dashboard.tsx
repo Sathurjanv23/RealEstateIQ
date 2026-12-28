@@ -74,10 +74,10 @@ export default function DashboardPage() {
   const predictions = historyData?.data?.data?.predictions || [];
   const totalProperties = propertiesData?.data?.data?.pagination?.total || 0;
   const modelInfo = modelData?.data?.data;
-  const modelVersion = modelInfo?.version || modelInfo?.model_version || 'RIQ-v1.0';
+  const modelVersion = modelInfo?.version || modelInfo?.model_version || '—';
   const modelR2 = modelInfo?.metrics?.r2 != null
     ? Number(modelInfo.metrics.r2).toFixed(4)
-    : (modelInfo?.r2 != null ? Number(modelInfo.r2).toFixed(4) : '0.9965');
+    : (modelInfo?.r2 != null ? Number(modelInfo.r2).toFixed(4) : '—');
 
   if (isLoading || !isAuthenticated) {
     return (
@@ -105,7 +105,7 @@ export default function DashboardPage() {
                   Welcome back, <span className="text-[#DFBA73]">{user?.name}</span>
                 </h2>
                 <p className="text-neutral-400 text-sm mt-1">
-                  Access institutional-grade valuation analytics and track Sri Lankan luxury real estate assets.
+                  Access automated ML market estimates and track Sri Lankan real estate assets.
                 </p>
               </div>
 
@@ -151,7 +151,7 @@ export default function DashboardPage() {
           {/* Quick Action Panels */}
           <div className="grid md:grid-cols-3 gap-4">
             {[
-              { href: '/predict', icon: <Brain size={22} />, label: 'Fair Market Valuation', desc: 'Instant estimate calibrated on 23 districts', badge: 'Core' },
+              { href: '/predict', icon: <Brain size={22} />, label: 'ML Market Estimate', desc: 'Automated estimate from Sri Lanka housing listings', badge: 'Core' },
               { href: '/market', icon: <BarChart3 size={22} />, label: 'District Intelligence', desc: 'Examine median square-foot rates and trends', badge: 'Analytics' },
               { href: '/recommendations', icon: <TrendingUp size={22} />, label: 'Curated Asset Matching', desc: 'Identify high-yield opportunities meeting criteria', badge: 'Yields' },
             ].map((action) => (

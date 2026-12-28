@@ -4,8 +4,9 @@ import QRCode from 'qrcode';
 import { Prediction } from '../types';
 
 /**
- * Generate an institutional PDF Valuation Certificate
- * with authentic scannable QR Code Verification.
+ * Generate an Automated ML Valuation Estimate Summary PDF
+ * with a scannable QR reference link.
+ * ESTIMATE ONLY — NOT A STATUTORY OR CERTIFIED BANK APPRAISAL.
  */
 export async function generateValuationPDF(prediction: Prediction): Promise<void> {
   const doc = new jsPDF({
@@ -22,28 +23,37 @@ export async function generateValuationPDF(prediction: Prediction): Promise<void
     datasetVersion,
     inputFeatures,
     featureImportance,
+    predictionInterval,
+    lowDataWarning,
+    districtSampleCount,
+    modelMetrics,
     createdAt,
   } = prediction;
 
-  // Confidence range calculation (approx 95% CI based on model MAE)
-  const mae = algorithm === 'LinearRegression' ? 8126.7 : 20325.76;
-  const margin = Math.round(mae * 1.96);
-  const lowRange = Math.max(0, Math.round(predictedPrice - margin));
-  const highRange = Math.round(predictedPrice + margin);
+  // Honest empirical prediction interval from backend (never fabricate MAE * 1.96)
+  const hasInterval =
+    predictionInterval != null &&
+    Number.isFinite(predictionInterval.low) &&
+    Number.isFinite(predictionInterval.high);
+  const intervalLevelPct = hasInterval
+    ? Math.round((predictionInterval.level ?? 0.9) * 100)
+    : null;
+  const lowRange = hasInterval ? Math.max(0, Math.round(predictionInterval.low)) : null;
+  const highRange = hasInterval ? Math.round(predictionInterval.high) : null;
 
-  // Digital Certificate Identification
+  // Document Reference Identification
   const certId = prediction._id
     ? `RIQ-${prediction._id.slice(-8).toUpperCase()}`
     : `RIQ-${Math.random().toString(36).substring(2, 10).toUpperCase()}`;
 
-  // Deterministic verification checksum based on inputs & price
+  // Non-cryptographic deterministic reference checksum (NOT SHA-256)
   const checksumSeed = `${certId}-${inputFeatures.location}-${Math.round(predictedPrice)}-${inputFeatures.area}`;
   let hashNum = 0;
   for (let i = 0; i < checksumSeed.length; i++) {
     hashNum = ((hashNum << 5) - hashNum) + checksumSeed.charCodeAt(i);
     hashNum |= 0;
   }
-  const certChecksum = `SHA256:${Math.abs(hashNum).toString(16).toUpperCase().padStart(8, '0')}E9B4`;
+  const refChecksum = `REF-${Math.abs(hashNum).toString(16).toUpperCase().padStart(8, '0')}E9B4`;
 
   // Online Verification Portal URL for QR Code
   const baseUrl = typeof window !== 'undefined' && window.location.origin
@@ -84,12 +94,12 @@ export async function generateValuationPDF(prediction: Prediction): Promise<void
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(235, 243, 238);
-  doc.text('Institutional Real Estate Valuation Report — Sri Lanka', 14, 24);
+  doc.text('Automated ML Valuation Estimate Summary — Sri Lanka', 14, 24);
 
   doc.setFontSize(7.5);
   doc.setTextColor(250, 244, 220);
   doc.text(`Issued: ${new Date(createdAt || Date.now()).toLocaleDateString()}`, 145, 16);
-  doc.text(`Certificate ID: ${certId}`, 145, 24);
+  doc.text(`Reference ID: ${certId}`, 145, 24);
 
   // ── Key Valuation Card: Warm Ivory (#F7F5F0) ─────────────────────────────
   doc.setDrawColor(220, 214, 203);
@@ -99,7 +109,7 @@ export async function generateValuationPDF(prediction: Prediction): Promise<void
   doc.setTextColor(113, 128, 120);
   doc.setFontSize(7.5);
   doc.setFont('helvetica', 'bold');
-  doc.text('ESTIMATED FAIR MARKET VALUE', 20, 44);
+  doc.text('AUTOMATED ML MARKET ESTIMATE', 20, 44);
 
   doc.setTextColor(18, 59, 42);
   doc.setFontSize(20);
@@ -115,24 +125,46 @@ export async function generateValuationPDF(prediction: Prediction): Promise<void
     61
   );
 
-  // 95% Confidence Interval box
+  // Empirical uncertainty range box (no fabricated ±6% / MAE * 1.96)
   doc.setFillColor(235, 244, 238);
   doc.roundedRect(112, 40, 78, 24, 2, 2, 'F');
 
   doc.setTextColor(47, 107, 79);
   doc.setFontSize(7);
   doc.setFont('helvetica', 'bold');
-  doc.text('95% VALUATION CONFIDENCE RANGE', 116, 46);
+  if (hasInterval && lowRange !== null && highRange !== null) {
+    doc.text(`ESTIMATED ${intervalLevelPct}% EMPIRICAL RANGE`, 116, 46);
 
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(23, 35, 28);
-  doc.text(`Rs. ${lowRange.toLocaleString()} - Rs. ${highRange.toLocaleString()}`, 116, 53);
+    doc.setFontSize(9.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(23, 35, 28);
+    doc.text(`Rs. ${lowRange.toLocaleString()} - Rs. ${highRange.toLocaleString()}`, 116, 53);
 
-  doc.setFontSize(6.5);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(113, 128, 120);
-  doc.text(`Margin: ± Rs. ${margin.toLocaleString()} (${algorithm || 'Model'} MAE)`, 116, 59);
+    doc.setFontSize(6.2);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(113, 128, 120);
+    const covNote =
+      predictionInterval?.empiricalCoverage != null
+        ? ` | Cov: ${(predictionInterval.empiricalCoverage * 100).toFixed(1)}%`
+        : '';
+    doc.text(
+      doc.splitTextToSize(`Method: ${predictionInterval?.method || 'Empirical'}${covNote}`, 70),
+      116,
+      58.5
+    );
+  } else {
+    doc.text('UNCERTAINTY RANGE', 116, 46);
+
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(23, 35, 28);
+    doc.text('Unavailable — estimate only', 116, 53);
+
+    doc.setFontSize(6.2);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(113, 128, 120);
+    doc.text('No calibrated interval returned by model', 116, 59);
+  }
 
   // ── Property Specifications Table ─────────────────────────────────────────
   doc.setTextColor(23, 35, 28);
@@ -142,14 +174,14 @@ export async function generateValuationPDF(prediction: Prediction): Promise<void
 
   autoTable(doc, {
     startY: 77,
-    head: [['Feature', 'Input Value', 'Impact on Valuation']],
+    head: [['Feature', 'Input Value', 'Role in Estimate']],
     body: [
-      ['Location (District / City)', inputFeatures.location, 'High (District benchmark rate calibrated)'],
-      ['Total Floor Area', `${inputFeatures.area.toLocaleString()} sqft`, 'Primary Predictor (~70% weight)'],
-      ['Bedrooms', `${inputFeatures.bedrooms} Bedrooms`, 'Moderate (~5.7% weight)'],
-      ['Bathrooms', `${inputFeatures.bathrooms} Bathrooms`, 'Moderate (~7.2% weight)'],
-      ['House Age', `${inputFeatures.house_age} Years`, 'Depreciation Factor (~4.8%)'],
-      ['Parking Spaces', `${inputFeatures.parking} Spaces`, 'Minor (~1.7% weight)'],
+      ['Location (District / City)', inputFeatures.location, 'Location market input'],
+      ['Total Floor Area', `${inputFeatures.area.toLocaleString()} sqft`, 'Property size input'],
+      ['Bedrooms', `${inputFeatures.bedrooms} Bedrooms`, 'Room count input'],
+      ['Bathrooms', `${inputFeatures.bathrooms} Bathrooms`, 'Room count input'],
+      ['House Age', `${inputFeatures.house_age} Years`, 'Property age input'],
+      ['Parking Spaces', `${inputFeatures.parking} Spaces`, 'Amenity count input'],
     ],
     theme: 'striped',
     headStyles: { fillColor: [18, 59, 42], textColor: [255, 255, 255], fontStyle: 'bold' },
@@ -166,11 +198,14 @@ export async function generateValuationPDF(prediction: Prediction): Promise<void
   doc.text('Valuation Attribution & Factor Weights', 14, finalY1 + 6);
 
   const importanceEntries = Object.entries(featureImportance || {}).sort(([, a], [, b]) => b - a);
-  const importanceBody = importanceEntries.map(([feat, val]) => [
-    feat.replace('location_', 'Location: ').replace('_', ' '),
-    `${(val * 100).toFixed(2)}%`,
-    val > 0.1 ? 'High Impact' : val > 0.03 ? 'Moderate Impact' : 'Low Impact',
-  ]);
+  const importanceBody =
+    importanceEntries.length > 0
+      ? importanceEntries.map(([feat, val]) => [
+          feat.replace('location_', 'Location: ').replace('_', ' '),
+          `${(val * 100).toFixed(2)}%`,
+          val > 0.1 ? 'High Impact' : val > 0.03 ? 'Moderate Impact' : 'Low Impact',
+        ])
+      : [['No feature weights returned', '—', '—']];
 
   autoTable(doc, {
     startY: finalY1 + 9,
@@ -190,18 +225,28 @@ export async function generateValuationPDF(prediction: Prediction): Promise<void
 
   doc.setFontSize(7.5);
   doc.setTextColor(18, 59, 42);
+  const r2Text = modelMetrics?.r2 != null ? Number(modelMetrics.r2).toFixed(4) : null;
+  const maeText = modelMetrics?.mae != null ? `Rs. ${Math.round(modelMetrics.mae).toLocaleString()}` : null;
+  const metricsLine =
+    r2Text || maeText
+      ? `Metrics: ${r2Text ? `R² ${r2Text}` : ''}${r2Text && maeText ? ' | ' : ''}${maeText ? `MAE ${maeText}` : ''}`
+      : 'Metrics: See live /model-info';
+  const coverageLine = lowDataWarning
+    ? `Data Note: Low sample count${districtSampleCount != null ? ` (${districtSampleCount})` : ''}`
+    : 'Source: Sri Lanka housing listings dataset';
+
   doc.setFont('helvetica', 'bold');
-  doc.text('MODEL CALIBRATION & AUDIT', 18, finalY2 + 10);
+  doc.text('MODEL METADATA & DATA NOTES', 18, finalY2 + 10);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.setTextColor(23, 35, 28);
-  doc.text(`Algorithm: ${algorithm || 'GradientBoostingRegressor'}`, 18, finalY2 + 15);
-  doc.text(`Model Version: ${modelVersion}`, 18, finalY2 + 19);
-  doc.text(`Accuracy R²: 0.9965 (MAE: Rs. 8,126)`, 85, finalY2 + 15);
-  doc.text(`District Calibration: Sri Lanka 23 Districts`, 85, finalY2 + 19);
-  doc.text(`Dataset: ${datasetVersion}`, 145, finalY2 + 15);
-  doc.text(`Audit Date: ${issueDateStr}`, 145, finalY2 + 19);
+  doc.text(`Algorithm: ${algorithm || 'Unavailable'}`, 18, finalY2 + 15);
+  doc.text(`Model Version: ${modelVersion || 'Unavailable'}`, 18, finalY2 + 19);
+  doc.text(metricsLine, 82, finalY2 + 15);
+  doc.text(coverageLine, 82, finalY2 + 19);
+  doc.text(`Dataset: ${datasetVersion || 'Unavailable'}`, 145, finalY2 + 15);
+  doc.text(`Report Date: ${issueDateStr}`, 145, finalY2 + 19);
 
   // ── Official QR Code Verification Seal 📄 (SCAN TO VERIFY) ────────────────
   const qrSectionY = finalY2 + 25;
@@ -219,48 +264,48 @@ export async function generateValuationPDF(prediction: Prediction): Promise<void
   doc.setTextColor(18, 59, 42);
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'bold');
-  doc.text('OFFICIAL DIGITAL CERTIFICATE VERIFICATION (SCAN WITH CAMERA)', 45, qrSectionY + 8);
+  doc.text('ESTIMATE REFERENCE & QR LINK (SCAN WITH CAMERA)', 45, qrSectionY + 8);
 
   doc.setFontSize(7);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(70, 85, 78);
   doc.text(
-    'Scan this QR code with any mobile camera to verify valuation authenticity on the RealEstateIQ live registry.',
+    'Scan this QR code to open the estimate summary reference link on RealEstateIQ.',
     45,
     qrSectionY + 13
   );
 
   doc.setFont('helvetica', 'bold');
-  doc.text(`Registry Certificate ID:`, 45, qrSectionY + 18);
+  doc.text(`Estimate Reference ID:`, 45, qrSectionY + 18);
   doc.setFont('helvetica', 'normal');
   doc.text(certId, 80, qrSectionY + 18);
 
   doc.setFont('helvetica', 'bold');
-  doc.text(`Tamper-Evident Hash:`, 45, qrSectionY + 23);
+  doc.text(`Ref Checksum:`, 45, qrSectionY + 23);
   doc.setFont('helvetica', 'normal');
-  doc.text(certChecksum, 80, qrSectionY + 23);
+  doc.text(refChecksum, 80, qrSectionY + 23);
 
-  // Right-side Verification Seal Badge
+  // Right-side Honest Status Badge
   doc.setFillColor(18, 59, 42);
   doc.roundedRect(145, qrSectionY + 7, 46, 14, 1.5, 1.5, 'F');
   doc.setTextColor(250, 244, 220);
   doc.setFontSize(7);
   doc.setFont('helvetica', 'bold');
-  doc.text('VERIFIED & AUDITED', 151, qrSectionY + 13);
-  doc.setFontSize(6);
+  doc.text('ESTIMATE ONLY', 157, qrSectionY + 12.5);
+  doc.setFontSize(5.2);
   doc.setFont('helvetica', 'normal');
-  doc.text('RealEstateIQ ML Registry', 149, qrSectionY + 18);
+  doc.text('NOT A STATUTORY APPRAISAL', 150.5, qrSectionY + 17.5);
 
   // ── Footer / Legal Disclaimer ─────────────────────────────────────────────
   doc.setFontSize(6.5);
   doc.setTextColor(120, 135, 128);
   const disclaimer =
-    'DISCLAIMER: This valuation is generated using RealEstateIQ machine learning models for market estimation purposes. ' +
-    'Calibrated on verified Sri Lankan real estate transactions across 23 districts. It does not replace a physical statutory appraisal. ' +
-    'To verify online visit: ' + baseUrl + '/verify/certificate';
+    'DISCLAIMER: Automated ML Valuation Estimate Summary generated by RealEstateIQ from a Sri Lanka housing listings dataset. ' +
+    'ESTIMATE ONLY — NOT A STATUTORY OR CERTIFIED BANK APPRAISAL. Model accuracy varies by district and available data. ' +
+    'Reference link: ' + baseUrl + '/verify/certificate';
   doc.text(doc.splitTextToSize(disclaimer, 182), 14, 284);
 
   // Save PDF
-  const filename = `RealEstateIQ_Valuation_${inputFeatures.location}_${Math.round(predictedPrice)}.pdf`;
+  const filename = `RealEstateIQ_Estimate_${inputFeatures.location}_${Math.round(predictedPrice)}.pdf`;
   doc.save(filename);
 }

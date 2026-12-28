@@ -173,7 +173,7 @@ export default function PropertyDetailPage() {
 
   const handleDownloadCertificate = async () => {
     if (!property) return;
-    toast.loading('Generating Official Bank-Grade Valuation Certificate with QR Code...', { id: 'pdf-gen' });
+    toast.loading('Generating ML Market Estimate Report (PDF)...', { id: 'pdf-gen' });
     try {
       const predictionPayload: Prediction = {
         _id: property._id,
@@ -189,24 +189,18 @@ export default function PropertyDetailPage() {
         },
         predictedPrice: property.askingPrice || estimatedPrice,
         pricePerSqft: pricePerSqft || Math.round((property.askingPrice || estimatedPrice) / property.area),
-        modelVersion: 'v4.0-Production-GBR',
-        algorithm: 'GradientBoostingRegressor',
-        datasetVersion: 'SL-23Districts-Kaggle-v2',
-        confidenceGrade: 'High',
-        featureImportance: {
-          area: 0.68,
-          location_Colombo: 0.12,
-          bathrooms: 0.08,
-          bedrooms: 0.06,
-          house_age: 0.04,
-          parking: 0.02,
-        },
+        modelVersion: property.askingPrice ? 'Listing-Summary' : 'Heuristic-Estimate',
+        algorithm: property.askingPrice ? 'Asking Price Summary' : 'Heuristic Estimate',
+        datasetVersion: 'Live-Listing',
+        featureImportance: {},
+        predictionInterval: null,
+        disclaimer: 'Estimate summary only — not a certified or statutory bank appraisal.',
         createdAt: property.createdAt || new Date().toISOString(),
       };
       await generateValuationPDF(predictionPayload);
-      toast.success('Official Certificate Downloaded with Scannable QR Verification!', { id: 'pdf-gen' });
+      toast.success('ML Market Estimate Report downloaded!', { id: 'pdf-gen' });
     } catch {
-      toast.error('Failed to generate PDF certificate.', { id: 'pdf-gen' });
+      toast.error('Failed to generate PDF report.', { id: 'pdf-gen' });
     }
   };
 
@@ -370,9 +364,9 @@ export default function PropertyDetailPage() {
                   <button
                     onClick={handleDownloadCertificate}
                     className="btn-secondary text-xs py-2.5 px-3.5 font-semibold text-[#DFBA73] hover:text-white border-[#DFBA73]/30 hover:border-[#DFBA73]"
-                    title="Download Official Bank-Grade Valuation Certificate with Scannable QR Verification"
+                    title="Download Automated ML Market Estimate Report (PDF) — not a statutory appraisal"
                   >
-                    <Award size={15} /> Valuation Certificate
+                    <Award size={15} /> Estimate Report
                   </button>
                   {isAuthenticated && (
                     <button
@@ -480,10 +474,10 @@ export default function PropertyDetailPage() {
               <div className="flex items-center justify-between flex-wrap gap-4">
                 <div>
                   <h3 className="font-serif font-bold text-[#DFBA73] flex items-center gap-2 mb-1 text-lg">
-                    <Brain size={18} /> Benchmark Property Valuation
+                    <Brain size={18} /> Automated ML Market Estimate
                   </h3>
                   <p className="text-neutral-300 text-xs leading-relaxed max-w-xl">
-                    Run the 23-district valuation engine on this property&apos;s specifications to calculate fair-market value and confidence intervals.
+                    Run our automated ML model on this property&apos;s specifications to generate a market estimate and view uncertainty details where available.
                   </p>
                 </div>
                 <Link

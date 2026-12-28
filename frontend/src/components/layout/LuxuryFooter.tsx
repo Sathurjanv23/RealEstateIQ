@@ -15,7 +15,7 @@ export function LuxuryFooter() {
           <div className="lg:col-span-2">
             <BrandLogo size="md" variant="luxury" />
             <p className="mt-4 text-xs sm:text-sm leading-relaxed max-w-sm text-neutral-400 font-normal">
-              AI-Powered Real Estate Valuation & Market Intelligence Platform built from real Sri Lankan market data. Calibrated across 23 districts for institutional and private investors.
+              AI-powered property estimate and market intelligence platform trained on a Sri Lanka housing listings dataset for buyers, sellers, and investors.
             </p>
 
             <div className="flex items-center gap-3 mt-6">
@@ -79,19 +79,19 @@ export function LuxuryFooter() {
             <p className="font-bold text-white uppercase tracking-wider text-[11px] mb-4">Intelligence</p>
             <ul className="space-y-2.5 text-xs text-neutral-400">
               <li>
-                <Link href="/predict" className="hover:text-[#DFBA73] transition-colors">23-District ML Engine</Link>
+                <Link href="/predict" className="hover:text-[#DFBA73] transition-colors">ML Estimate Engine</Link>
               </li>
               <li>
-                <Link href="/market" className="hover:text-[#DFBA73] transition-colors">REIT & Median Yields</Link>
+                <Link href="/market" className="hover:text-[#DFBA73] transition-colors">Market Analytics</Link>
               </li>
               <li>
-                <Link href="/dashboard" className="hover:text-[#DFBA73] transition-colors">Institutional Dashboard</Link>
+                <Link href="/dashboard" className="hover:text-[#DFBA73] transition-colors">Intelligence Dashboard</Link>
               </li>
               <li>
-                <span className="text-neutral-500 cursor-default">14,833 Verified Records</span>
+                <Link href="/market" className="hover:text-[#DFBA73] transition-colors">Sri Lanka Market ML</Link>
               </li>
               <li>
-                <span className="text-[#DFBA73] cursor-default">Model R² 0.996</span>
+                <Link href="/predict" className="text-[#DFBA73] hover:underline">Live Model Metrics</Link>
               </li>
             </ul>
           </div>

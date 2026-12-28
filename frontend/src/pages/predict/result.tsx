@@ -2,7 +2,7 @@ import Head from 'next/head';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { Brain, ArrowLeft, Download, ShieldCheck, MapPin, Home, Bed, Bath, Clock, Car } from 'lucide-react';
+import { Brain, ArrowLeft, Download, AlertTriangle, MapPin, Home, Bed, Bath, Clock, Car } from 'lucide-react';
 import { DashboardLayout } from '../../components/layout/DashboardLayout';
 import { useAuth } from '../../context/AuthContext';
 import { useCurrency } from '../../context/CurrencyContext';
@@ -59,14 +59,32 @@ export default function PredictionResultPage() {
 
   if (!prediction) return null;
 
-  const { predictedPrice, pricePerSqft, modelVersion, algorithm, datasetVersion, featureImportance, shapBreakdown, inputFeatures, createdAt } = prediction;
+  const {
+    predictedPrice,
+    pricePerSqft,
+    modelVersion,
+    algorithm,
+    datasetVersion,
+    featureImportance,
+    predictionInterval,
+    explanationMethod,
+    lowDataWarning,
+    districtSampleCount,
+    modelMetrics,
+    shapBreakdown,
+    inputFeatures,
+    createdAt,
+  } = prediction;
   const sortedFeatures = Object.entries(featureImportance || {}).sort(([, a], [, b]) => b - a);
 
-  // Confidence calculations
-  const mae = algorithm === 'LinearRegression' ? 8126.7 : 20325.76;
-  const margin = Math.round(mae * 1.96);
-  const low = Math.max(0, Math.round(predictedPrice - margin));
-  const high = Math.round(predictedPrice + margin);
+  // Honest empirical prediction interval from API (never fabricate MAE * 1.96)
+  const hasInterval =
+    predictionInterval != null &&
+    Number.isFinite(predictionInterval.low) &&
+    Number.isFinite(predictionInterval.high);
+  const intervalLevelPct = hasInterval
+    ? Math.round((predictionInterval.level ?? 0.9) * 100)
+    : null;
 
   const certId = prediction._id ? `RIQ-${prediction._id.slice(-8).toUpperCase()}` : 'RIQ-CERT';
   const valuationWhatsappUrl = getValuationWhatsAppUrl({
@@ -80,17 +98,34 @@ export default function PredictionResultPage() {
   return (
     <>
       <Head>
-        <title>Valuation Certificate — RealEstateIQ</title>
+        <title>ML Valuation Estimate — RealEstateIQ</title>
       </Head>
-      <DashboardLayout title="Valuation Certificate">
+      <DashboardLayout title="ML Valuation Estimate">
         <div className="max-w-3xl mx-auto space-y-6 animate-slide-up">
           {/* Back link */}
           <Link
             href="/predict"
             className="inline-flex items-center gap-2 text-neutral-400 hover:text-[#DFBA73] text-sm font-semibold transition-colors"
           >
-            <ArrowLeft size={16} /> New Property Valuation
+            <ArrowLeft size={16} /> New Property Estimate
           </Link>
+
+          {/* Low Data Warning Banner */}
+          {lowDataWarning && (
+            <div className="p-4 rounded-2xl border border-amber-500/40 bg-amber-500/10 flex gap-3 items-start">
+              <AlertTriangle size={20} className="text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-xs font-bold text-amber-300 uppercase tracking-wide">
+                  Limited Training Data Warning — {inputFeatures.location}
+                </p>
+                <p className="text-xs text-neutral-200 mt-0.5 leading-relaxed">
+                  Our dataset contains limited comparable listings for this district
+                  {districtSampleCount != null ? ` (${districtSampleCount} samples)` : ''}.
+                  Treat this automated estimate with extra caution and verify with local market comparables or a licensed valuer.
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Main Result Card */}
           <div className="luxury-glass-card p-8 sm:p-10 text-center shadow-2xl">
@@ -99,7 +134,7 @@ export default function PredictionResultPage() {
             </div>
 
             <p className="text-xs text-neutral-400 font-bold uppercase tracking-widest mb-1">
-              Estimated Fair Market Value
+              Automated ML Market Estimate
             </p>
             <h1 className="text-4xl sm:text-5xl font-serif font-black text-[#DFBA73] mb-2 tracking-tight">
               {formatPrice(predictedPrice)}
@@ -116,30 +151,53 @@ export default function PredictionResultPage() {
               </p>
             )}
 
-            {/* 95% Confidence Interval badge & range */}
+            {/* Empirical uncertainty range or honest unavailable state */}
             <div className="inline-flex flex-col items-center p-4 px-6 rounded-2xl bg-[#090D14] border border-white/[0.1] max-w-md mx-auto">
-              <span className="text-[11px] uppercase tracking-wider text-[#DFBA73] font-bold mb-1">
-                95% Valuation Confidence Interval
-              </span>
-              <span className="text-base sm:text-lg font-serif font-black text-white">
-                {formatPrice(low)} – {formatPrice(high)}
-              </span>
-              <span className="text-[11px] text-neutral-400 mt-0.5 font-medium">
-                Calculated Model Margin: ± {formatPrice(margin)} ({algorithm || 'RandomForest'} MAE: {formatPrice(mae)})
-              </span>
+              {hasInterval && predictionInterval ? (
+                <>
+                  <span className="text-[11px] uppercase tracking-wider text-[#DFBA73] font-bold mb-1">
+                    Estimated {intervalLevelPct}% Empirical Range
+                  </span>
+                  <span className="text-base sm:text-lg font-serif font-black text-white">
+                    {formatPrice(predictionInterval.low)} – {formatPrice(predictionInterval.high)}
+                  </span>
+                  <span className="text-[11px] text-neutral-400 mt-0.5 font-medium">
+                    Method: {predictionInterval.method}
+                    {predictionInterval.empiricalCoverage != null
+                      ? ` · Empirical coverage: ${(predictionInterval.empiricalCoverage * 100).toFixed(1)}%`
+                      : ''}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="text-[11px] uppercase tracking-wider text-neutral-400 font-bold mb-1">
+                    Uncertainty Range
+                  </span>
+                  <span className="text-sm sm:text-base font-semibold text-neutral-200">
+                    Uncertainty range unavailable for this estimate
+                  </span>
+                  <span className="text-[11px] text-neutral-400 mt-0.5">
+                    Point estimate only — no calibrated interval was returned by the model.
+                  </span>
+                </>
+              )}
             </div>
 
-            <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
+            <p className="text-[11px] text-neutral-400 mt-4 max-w-lg mx-auto">
+              Estimate only — not a certified or statutory bank appraisal.
+            </p>
+
+            <div className="mt-5 flex flex-col sm:flex-row items-center justify-center gap-3">
               <button
                 onClick={() => generateValuationPDF(prediction)}
                 className="btn-primary text-sm py-3 px-6 font-bold w-full sm:w-auto"
               >
-                <Download size={16} /> Download Official PDF Certificate (with QR Seal)
+                <Download size={16} /> Download ML Market Estimate Report (PDF)
               </button>
               <WhatsAppButton
                 href={valuationWhatsappUrl}
                 label="WhatsApp Advisory Chat"
-                sublabel="Connect with Chartered Broker"
+                sublabel="Discuss Estimate with Advisor"
                 className="w-full sm:w-auto"
               />
             </div>
@@ -230,7 +288,7 @@ export default function PredictionResultPage() {
                   Valuation Factor Attribution
                 </h3>
                 <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider">
-                  Relative Weight
+                  {explanationMethod ? `${explanationMethod} · Relative Weight` : 'Relative Weight'}
                 </span>
               </div>
               <div className="space-y-4">
@@ -243,9 +301,15 @@ export default function PredictionResultPage() {
 
           {/* Model Audit Metadata */}
           <div className="p-4 rounded-xl bg-[#090D14] border border-white/[0.08] text-xs text-neutral-400 flex flex-wrap items-center justify-between gap-3">
-            <span>Model: <strong className="text-white">{modelVersion}</strong> ({algorithm || 'RandomForestRegressor'})</span>
-            <span>Dataset: <strong className="text-white">{datasetVersion}</strong></span>
-            <span>Audit Date: <strong className="text-white">{new Date(createdAt).toLocaleDateString()}</strong></span>
+            <span>Model: <strong className="text-white">{modelVersion || '—'}</strong> ({algorithm || 'Unavailable'})</span>
+            <span>Dataset: <strong className="text-white">{datasetVersion || '—'}</strong></span>
+            {modelMetrics?.r2 != null && (
+              <span>Holdout R²: <strong className="text-white">{Number(modelMetrics.r2).toFixed(4)}</strong></span>
+            )}
+            {modelMetrics?.mae != null && (
+              <span>MAE: <strong className="text-white">Rs. {Math.round(modelMetrics.mae).toLocaleString()}</strong></span>
+            )}
+            <span>Date: <strong className="text-white">{new Date(createdAt).toLocaleDateString()}</strong></span>
           </div>
         </div>
       </DashboardLayout>

@@ -73,6 +73,22 @@ export interface Prediction {
   datasetVersion: string;
   featureImportance: Record<string, number>;
   confidenceGrade?: 'High' | 'Medium' | 'Standard';
+  predictionInterval?: {
+    low: number;
+    high: number;
+    level: number;
+    method: string;
+    empiricalCoverage?: number | null;
+  } | null;
+  explanationMethod?: string | null;
+  lowDataWarning?: boolean;
+  districtSampleCount?: number | null;
+  modelMetrics?: {
+    mae?: number | null;
+    rmse?: number | null;
+    r2?: number | null;
+    log_r2?: number | null;
+  } | null;
   shapBreakdown?: ShapBreakdown | null;
   createdAt: string;
   disclaimer?: string;
@@ -87,6 +103,7 @@ export interface MlModel {
     mae: number;
     rmse: number;
     r2: number;
+    log_r2?: number;
     cv_r2_mean?: number;
     cv_r2_std?: number;
   };
