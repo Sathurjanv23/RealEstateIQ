@@ -1,4 +1,5 @@
 import { Response, NextFunction } from 'express';
+import mongoose from 'mongoose';
 import { Property } from '../models/Property';
 import { Prediction } from '../models/Prediction';
 import { User } from '../models/User';
@@ -9,6 +10,18 @@ import { AuditLog } from '../models/AuditLog';
 import { AuthRequest } from '../middleware/auth';
 import { createError } from '../middleware/errorHandler';
 import { audit } from '../utils/auditLogger';
+
+function parseBoundedPagination(rawPage: unknown, rawLimit: unknown, defaultLimit: number, maxLimit: number) {
+  const parsedPage = typeof rawPage === 'string' ? parseInt(rawPage, 10) : NaN;
+  const parsedLimit = typeof rawLimit === 'string' ? parseInt(rawLimit, 10) : NaN;
+  const page = Number.isFinite(parsedPage) && parsedPage >= 1 ? Math.min(10000, parsedPage) : 1;
+  const limit = Number.isFinite(parsedLimit) && parsedLimit >= 1 ? Math.min(maxLimit, parsedLimit) : defaultLimit;
+  return { page, limit, skip: (page - 1) * limit };
+}
+
+function isValidObjectId(id: unknown): id is string {
+  return typeof id === 'string' && mongoose.Types.ObjectId.isValid(id);
+}
 
 // ── Dashboard metrics ──────────────────────────────────────────────────────
 export const getDashboardMetrics = async (
@@ -60,12 +73,10 @@ export const getUsers = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const page = Math.max(1, parseInt((req.query.page as string) || '1'));
-    const limit = Math.min(50, parseInt((req.query.limit as string) || '20'));
-    const skip = (page - 1) * limit;
+    const { page, limit, skip } = parseBoundedPagination(req.query.page, req.query.limit, 20, 50);
 
     const [users, total] = await Promise.all([
-      User.find().sort({ createdAt: -1 }).skip(skip).limit(limit),
+      User.find().select('-passwordHash').sort({ createdAt: -1 }).skip(skip).limit(limit),
       User.countDocuments(),
     ]);
 
@@ -84,12 +95,17 @@ export const updateUserRole = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    if (!isValidObjectId(req.params.id)) {
+      next(createError('Invalid user ID.', 400, 'INVALID_ID'));
+      return;
+    }
+
     const { role } = req.body;
     const user = await User.findByIdAndUpdate(
       req.params.id,
       { role },
       { new: true, runValidators: true }
-    );
+    ).select('-passwordHash');
     if (!user) {
       next(createError('User not found.', 404, 'NOT_FOUND'));
       return;
@@ -116,6 +132,11 @@ export const deleteUser = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    if (!isValidObjectId(req.params.id)) {
+      next(createError('Invalid user ID.', 400, 'INVALID_ID'));
+      return;
+    }
+
     if (req.params.id === req.user!._id.toString()) {
       next(createError('You cannot delete your own account.', 400, 'VALIDATION_ERROR'));
       return;
@@ -195,15 +216,28 @@ export const updateModelStatus = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    if (!isValidObjectId(req.params.id)) {
+      next(createError('Invalid model ID.', 400, 'INVALID_ID'));
+      return;
+    }
+
     const { status } = req.body;
     const model = await MlModel.findByIdAndUpdate(
       req.params.id,
       { status },
-      { new: true }
+      { new: true, runValidators: true }
     );
     if (!model) {
       next(createError('Model not found.', 404, 'NOT_FOUND'));
       return;
+    }
+
+    // Ensure at most one active production model exists at a time.
+    if (status === 'production') {
+      await MlModel.updateMany(
+        { _id: { $ne: model._id }, status: 'production' },
+        { $set: { status: 'archived' } }
+      );
     }
 
     await audit({
@@ -242,9 +276,7 @@ export const getAuditLogs = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const page = Math.max(1, parseInt((req.query.page as string) || '1'));
-    const limit = Math.min(100, parseInt((req.query.limit as string) || '20'));
-    const skip = (page - 1) * limit;
+    const { page, limit, skip } = parseBoundedPagination(req.query.page, req.query.limit, 20, 100);
 
     const [logs, total] = await Promise.all([
       AuditLog.find()
@@ -263,4 +295,3 @@ export const getAuditLogs = async (
     next(err);
   }
 };
-
