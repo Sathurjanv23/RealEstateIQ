@@ -66,13 +66,11 @@ function getAiResponse(userText: string): { text: string; actionLink?: { label: 
   // 4. Mortgage / Loan EMI
   if (query.includes('emi') || query.includes('loan') || query.includes('mortgage') || query.includes('bank') || query.includes('interest rate')) {
     return {
-      text: `Current Sri Lanka housing loan benchmark rates (2026):
-• **Bank of Ceylon (BOC)**: ~11.5% p.a.
-• **Commercial Bank**: ~12.0% p.a.
-• **HNB & Sampath Bank**: ~12.25% – 12.5% p.a.
+      text: `Illustrative Sri Lanka housing loan example (rates change frequently — confirm directly with your bank):
+• **Example calculation for a Rs. 20,000,000 property**:
+With a 20% down payment (Rs. 4M), a 20-year loan of Rs. 16M at an illustrative 12% p.a. rate has an estimated monthly EMI of **Rs. 176,170 / month**.
 
-💡 **Example calculation for a Rs. 20,000,000 property**:
-With a 20% down payment (Rs. 4M), a 20-year loan of Rs. 16M at 12% interest has an estimated monthly EMI of **Rs. 176,170 / month**.`,
+*Note: This is a rule-based guide, not live bank quotes or financial advice.*`,
       actionLink: { label: 'Open Interactive Mortgage Calculator', href: '/properties' },
     };
   }
