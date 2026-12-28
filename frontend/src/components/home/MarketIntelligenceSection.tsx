@@ -68,7 +68,7 @@ export function MarketIntelligenceSection() {
             Sri Lankan Property Dynamics
           </h2>
           <p className="text-xs sm:text-sm text-neutral-400 mt-2 max-w-xl font-normal leading-relaxed">
-            Market analytics aggregated directly from verified database records and authentic Sri Lankan transaction data.
+            Market analytics aggregated directly from current database listings and Sri Lankan housing market data.
           </p>
         </div>
 
@@ -123,10 +123,12 @@ export function MarketIntelligenceSection() {
 
         <div className="luxury-glass-card p-5 rounded-2xl border border-white/[0.08]">
           <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-neutral-400 block mb-1">
-            ML Training Records
+            Active Locations
           </span>
-          <p className="text-2xl sm:text-3xl font-serif font-bold text-white">14,833</p>
-          <span className="text-[10px] text-neutral-400 mt-1 block">50-Year Market Transactions</span>
+          <p className="text-2xl sm:text-3xl font-serif font-bold text-white">
+            {isLoading ? '...' : locationStats.length || '—'}
+          </p>
+          <span className="text-[10px] text-neutral-400 mt-1 block">Sri Lanka Housing Listings Data</span>
         </div>
       </div>
 

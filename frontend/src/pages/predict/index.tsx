@@ -89,7 +89,7 @@ export default function PredictPage() {
   };
 
   const fields = [
-    { name: 'area', label: 'Property Area (sqft)', type: 'number', placeholder: 'e.g. 2200', min: '1', max: '50000', note: 'Primary valuation driver (~70% weight)' },
+    { name: 'area', label: 'Property Area (sqft)', type: 'number', placeholder: 'e.g. 2200', min: '1', max: '50000', note: 'Primary size input' },
     { name: 'bedrooms', label: 'Bedrooms', type: 'number', placeholder: '1–20', min: '1', max: '20' },
     { name: 'bathrooms', label: 'Bathrooms', type: 'number', placeholder: '1–20', min: '1', max: '20' },
     { name: 'house_age', label: 'House Age (years)', type: 'number', placeholder: '0–150', min: '0', max: '150' },
@@ -99,21 +99,21 @@ export default function PredictPage() {
   return (
     <>
       <Head>
-        <title>Property Valuation Engine — RealEstateIQ</title>
-        <meta name="description" content="Calculate fair market property value across Sri Lankan districts using authentic transaction models." />
+        <title>Property Estimate Engine — RealEstateIQ</title>
+        <meta name="description" content="Estimate residential property market values across Sri Lanka using an automated machine learning model." />
       </Head>
-      <DashboardLayout title="Valuation Engine">
+      <DashboardLayout title="Estimate Engine">
         <div className="max-w-2xl mx-auto animate-fade-in space-y-6">
-          {/* Institutional Note Banner */}
+          {/* Disclaimer Banner */}
           <div className="luxury-glass-card p-4 border border-[#DFBA73]/30 bg-[#DFBA73]/10 flex gap-3.5 items-start">
             <ShieldCheck size={20} className="text-[#DFBA73] shrink-0 mt-0.5" />
             <div>
               <p className="text-xs font-serif font-bold text-[#DFBA73] uppercase tracking-wide">
-                Sri Lanka Benchmark Valuation Calibration
+                Sri Lanka Housing Market ML Estimate
               </p>
               <p className="text-xs text-neutral-300 mt-0.5 leading-relaxed">
-                Trained on 14,833 authentic market transactions across Western, Central, Southern, Northern, and Eastern provinces.
-                Outputs include 95% confidence bounds and bank-grade PDF certificate generation.
+                Generated from our automated ML model trained on the Sri Lanka housing listings dataset.
+                Output is an automated estimate only — not a certified or statutory bank appraisal. Uncertainty ranges are displayed when returned by the live model.
               </p>
             </div>
           </div>
@@ -123,10 +123,10 @@ export default function PredictPage() {
             <div className="flex items-center justify-between pb-5 mb-6 border-b border-white/[0.08]">
               <div>
                 <h2 className="text-lg font-serif font-bold text-white">Enter Asset Parameters</h2>
-                <p className="text-xs text-neutral-400">Provide exact property specifications for accurate appraisal</p>
+                <p className="text-xs text-neutral-400">Provide property specifications for an automated market estimate</p>
               </div>
               <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#DFBA73]/15 text-[#DFBA73] border border-[#DFBA73]/30">
-                23 Districts
+                Automated Estimate
               </span>
             </div>
 
@@ -211,7 +211,7 @@ export default function PredictPage() {
                           </p>
                         )}
                         <p className="text-[11px] text-[#DFBA73] font-semibold mt-1">
-                          Primary valuation driver (~70% weight). Supports Perches, Acres & Sq.Ft.
+                          Primary property size input. Supports Perches, Acres & Sq.Ft.
                         </p>
                       </div>
                     );
@@ -256,7 +256,7 @@ export default function PredictPage() {
                     </>
                   ) : (
                     <>
-                      <Brain size={17} /> Compute Fair Market Valuation <ArrowRight size={16} />
+                      <Brain size={17} /> Generate ML Market Estimate <ArrowRight size={16} />
                     </>
                   )}
                 </button>

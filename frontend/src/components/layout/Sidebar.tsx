@@ -196,13 +196,16 @@ export function Sidebar({ open, onClose }: SidebarProps) {
         {/* Footer info & Logout */}
         <div className="p-3 border-t border-white/[0.08] bg-[#080A0E]/80 space-y-2">
           {/* Real estate market badge */}
-          <div className="px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-[11px] text-neutral-400 flex items-center justify-between">
+          <Link
+            href="/market"
+            className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-neutral-400 flex items-center justify-between transition-colors"
+          >
             <span className="flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-[#DFBA73]" />
-              Sri Lanka Valuation IQ
+              Sri Lanka Market ML
             </span>
-            <span className="font-mono text-[#DFBA73] font-bold text-[10px]">R² 0.996</span>
-          </div>
+            <span className="font-mono text-[#DFBA73] font-bold text-[10px]">Live</span>
+          </Link>
 
           <button
             onClick={logout}

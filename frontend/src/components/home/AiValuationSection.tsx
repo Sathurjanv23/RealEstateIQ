@@ -11,6 +11,21 @@ interface MlPredictionResult {
   algorithm: string;
   datasetVersion: string;
   featureImportance: Record<string, number>;
+  predictionInterval?: {
+    low: number;
+    high: number;
+    level: number;
+    method: string;
+    empiricalCoverage?: number | null;
+  } | null;
+  lowDataWarning?: boolean;
+  districtSampleCount?: number | null;
+  modelMetrics?: {
+    mae?: number | null;
+    rmse?: number | null;
+    r2?: number | null;
+    log_r2?: number | null;
+  } | null;
   disclaimer?: string;
 }
 
@@ -74,17 +89,21 @@ export function AiValuationSection() {
     });
   };
 
-  // Calculate CI bounds from the authentic prediction if available
+  // Honest empirical interval from backend if available (never fabricate ±6%)
   const predictedValue = prediction?.predictedPrice || null;
   const pricePerSqft = prediction?.pricePerSqft || (predictedValue ? Math.round(predictedValue / area) : null);
-  const lowBound = predictedValue ? Math.round(predictedValue * 0.94) : null;
-  const highBound = predictedValue ? Math.round(predictedValue * 1.06) : null;
+  const interval = prediction?.predictionInterval;
+  const hasInterval =
+    interval != null && Number.isFinite(interval.low) && Number.isFinite(interval.high);
+  const intervalLevelPct = hasInterval ? Math.round((interval.level ?? 0.9) * 100) : null;
 
   const featImportance = prediction?.featureImportance || {};
-  const areaWeight = featImportance.area ? (featImportance.area * 100).toFixed(1) : '61.4';
-  const bathWeight = featImportance.bathrooms ? (featImportance.bathrooms * 100).toFixed(1) : '23.7';
-  const ageWeight = featImportance.house_age ? (featImportance.house_age * 100).toFixed(1) : '5.1';
-  const distWeight = featImportance.district_rate ? (featImportance.district_rate * 100).toFixed(1) : '4.2';
+  const formatWeight = (key: string): string | null =>
+    featImportance[key] != null ? (featImportance[key] * 100).toFixed(1) : null;
+  const areaWeight = formatWeight('area');
+  const bathWeight = formatWeight('bathrooms');
+  const ageWeight = formatWeight('house_age');
+  const distWeight = formatWeight('district_rate');
 
   return (
     <section id="ai-valuation" className="py-20 sm:py-28 px-4 sm:px-6 max-w-7xl mx-auto border-t border-white/[0.08]">
@@ -92,13 +111,13 @@ export function AiValuationSection() {
       <div className="text-center max-w-3xl mx-auto mb-14 sm:mb-18">
         <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#DFBA73]/10 border border-[#DFBA73]/30 text-[#DFBA73] text-[11px] font-bold uppercase tracking-[0.2em] mb-4">
           <Brain size={13} className="text-[#DFBA73]" />
-          <span>Authentic ML Valuation Engine</span>
+          <span>Automated ML Estimate Engine</span>
         </div>
         <h2 className="text-3xl sm:text-4xl md:text-5xl font-serif font-normal text-white tracking-tight">
-          AI-Powered Property Valuation
+          AI-Powered Property Estimate
         </h2>
         <p className="text-xs sm:text-sm text-neutral-400 mt-3 leading-relaxed">
-          RealEstateIQ evaluates authentic Sri Lankan housing transactions spanning 50 years of property age across 23 districts with trained Random Forest regression models.
+          RealEstateIQ generates automated market estimates from a Sri Lanka housing listings dataset using our live machine learning service. Estimate only — not a certified or statutory bank appraisal.
         </p>
       </div>
 
@@ -168,7 +187,9 @@ export function AiValuationSection() {
                 <label className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
                   Floor Area: <span className="text-[#DFBA73] font-bold">{area.toLocaleString()} sqft</span>
                 </label>
-                <span className="text-[10px] text-neutral-400">Weight: ~{areaWeight}%</span>
+                <span className="text-[10px] text-neutral-400">
+                  Weight: {areaWeight ? `~${areaWeight}%` : 'Unavailable'}
+                </span>
               </div>
               <input
                 type="range"
@@ -238,27 +259,27 @@ export function AiValuationSection() {
               </div>
             </div>
 
-            {/* Model Feature Importance Weights from Authentic 50-Year Dataset */}
+            {/* Live Model Feature Importance Weights */}
             <div className="pt-2">
               <span className="text-[10px] uppercase font-bold tracking-wider text-neutral-400 block mb-2">
-                Authentic ML Feature Weights ({prediction?.algorithm || 'Random Forest'})
+                ML Feature Weights ({prediction?.algorithm || 'Unavailable'})
               </span>
               <div className="grid grid-cols-4 gap-2 text-center text-[10px]">
                 <div className="p-2 rounded-lg bg-white/[0.03] border border-white/[0.06]">
                   <p className="text-neutral-400">Area</p>
-                  <p className="font-bold text-[#DFBA73] mt-0.5">{areaWeight}%</p>
+                  <p className="font-bold text-[#DFBA73] mt-0.5">{areaWeight ? `${areaWeight}%` : 'Unavailable'}</p>
                 </div>
                 <div className="p-2 rounded-lg bg-white/[0.03] border border-white/[0.06]">
                   <p className="text-neutral-400">Bathrooms</p>
-                  <p className="font-bold text-white mt-0.5">{bathWeight}%</p>
+                  <p className="font-bold text-white mt-0.5">{bathWeight ? `${bathWeight}%` : 'Unavailable'}</p>
                 </div>
                 <div className="p-2 rounded-lg bg-white/[0.03] border border-white/[0.06]">
                   <p className="text-neutral-400">House Age</p>
-                  <p className="font-bold text-white mt-0.5">{ageWeight}%</p>
+                  <p className="font-bold text-white mt-0.5">{ageWeight ? `${ageWeight}%` : 'Unavailable'}</p>
                 </div>
                 <div className="p-2 rounded-lg bg-white/[0.03] border border-white/[0.06]">
                   <p className="text-neutral-400">District Rate</p>
-                  <p className="font-bold text-white mt-0.5">{distWeight}%</p>
+                  <p className="font-bold text-white mt-0.5">{distWeight ? `${distWeight}%` : 'Unavailable'}</p>
                 </div>
               </div>
             </div>
@@ -279,7 +300,7 @@ export function AiValuationSection() {
             <div className="flex items-center gap-2">
               {loading && <RefreshCw size={12} className="animate-spin text-[#DFBA73]" />}
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#DFBA73]/15 text-[#DFBA73] border border-[#DFBA73]/30">
-                {prediction?.modelVersion || 'RF-v1.0'}
+                {prediction?.modelVersion || 'Unavailable'}
               </span>
             </div>
           </div>
@@ -307,23 +328,37 @@ export function AiValuationSection() {
             )}
           </div>
 
-          {/* Statistical Confidence Range Bar */}
-          {lowBound && highBound && (
+          {/* Empirical Uncertainty Range or Honest Unavailable State */}
+          {predictedValue && (
             <div className="p-4 rounded-xl bg-black/40 border border-white/[0.08] mb-6 space-y-2">
-              <div className="flex justify-between text-xs">
-                <span className="text-neutral-400">95% Confidence Interval</span>
-                <span className="text-white font-medium">
-                  Rs. {(lowBound / 1000000).toFixed(1)}M – {(highBound / 1000000).toFixed(1)}M
-                </span>
-              </div>
-              <div className="w-full h-2 rounded-full bg-neutral-800 overflow-hidden relative">
-                <div className="h-full bg-gradient-to-r from-[#C5A880] via-[#DFBA73] to-[#F5E6C8] rounded-full w-4/5 mx-auto" />
-              </div>
-              <div className="flex justify-between text-[10px] text-neutral-500 pt-1">
-                <span>Lower Bound</span>
-                <span>Model Output</span>
-                <span>Upper Bound</span>
-              </div>
+              {hasInterval && interval ? (
+                <>
+                  <div className="flex justify-between text-xs gap-2">
+                    <span className="text-neutral-400">Estimated {intervalLevelPct}% Empirical Range</span>
+                    <span className="text-white font-medium text-right">
+                      Rs. {(interval.low / 1000000).toFixed(2)}M – {(interval.high / 1000000).toFixed(2)}M
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-neutral-800 overflow-hidden relative">
+                    <div className="h-full bg-gradient-to-r from-[#C5A880] via-[#DFBA73] to-[#F5E6C8] rounded-full w-4/5 mx-auto" />
+                  </div>
+                  <p className="text-[10px] text-neutral-400 pt-0.5">
+                    Method: {interval.method}
+                    {interval.empiricalCoverage != null
+                      ? ` · Empirical coverage: ${(interval.empiricalCoverage * 100).toFixed(1)}%`
+                      : ''}
+                  </p>
+                </>
+              ) : (
+                <div className="text-xs text-neutral-400">
+                  <span className="font-semibold text-neutral-200 block mb-0.5">
+                    Uncertainty range unavailable for this estimate
+                  </span>
+                  <span className="text-[10px] text-neutral-500">
+                    Automated estimate only — no calibrated interval returned by the model.
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
@@ -332,13 +367,15 @@ export function AiValuationSection() {
             <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
               <span className="text-neutral-400 text-[11px] block">Model Rate / Sqft</span>
               <span className="font-bold text-white text-sm sm:text-base mt-0.5 block">
-                {pricePerSqft ? `Rs. ${pricePerSqft.toLocaleString()}` : 'Calculating...'}
+                {pricePerSqft ? `Rs. ${pricePerSqft.toLocaleString()}` : 'Unavailable'}
               </span>
             </div>
             <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
-              <span className="text-neutral-400 text-[11px] block">Dataset Base</span>
+              <span className="text-neutral-400 text-[11px] block">Model Holdout R²</span>
               <span className="font-bold text-[#DFBA73] text-sm sm:text-base mt-0.5 block">
-                14,833 Records
+                {prediction?.modelMetrics?.r2 != null
+                  ? Number(prediction.modelMetrics.r2).toFixed(4)
+                  : 'See live metrics'}
               </span>
             </div>
           </div>
@@ -349,7 +386,7 @@ export function AiValuationSection() {
             onClick={handleLaunchEngine}
             className="w-full btn-luxury-gold py-3.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-btn-gold"
           >
-            <span>Run Official Valuation & PDF Audit</span>
+            <span>Open Full Estimate & PDF Summary</span>
             <ArrowRight size={15} />
           </button>
         </div>

@@ -5,23 +5,23 @@ export function WhyRealEstateIqSection() {
   const features = [
     {
       icon: <Sparkles size={24} className="text-[#DFBA73]" />,
-      title: 'AI-Powered Valuation',
-      desc: 'Machine learning calibrated on authentic transactions with 95% confidence intervals and instant fair-market estimates.',
+      title: 'Automated ML Estimates',
+      desc: 'Machine learning trained on a Sri Lanka housing listings dataset with transparent uncertainty ranges when returned by the live model.',
     },
     {
       icon: <MapPin size={24} className="text-[#DFBA73]" />,
       title: 'Sri Lankan Market Data',
-      desc: 'Hyper-local intelligence spanning 23 districts from Western commercial corridors to scenic Central and Southern coastlines.',
+      desc: 'Local property listings and market coverage across Western commercial corridors, Central hills, and Southern coastlines.',
     },
     {
       icon: <TrendingUp size={24} className="text-[#DFBA73]" />,
       title: 'Market Intelligence',
-      desc: 'Institutional REIT-grade price-per-sqft benchmarks, annual appreciation indexes, and district liquidity metrics.',
+      desc: 'District-level price-per-sqft summaries, listing comparisons, and market trend analytics drawn from platform data.',
     },
     {
       icon: <ShieldCheck size={24} className="text-[#DFBA73]" />,
-      title: 'Data-Driven Decisions',
-      desc: 'Official bank-ready PDF valuation certificates with tamper-proof audit trails for buyers, developers, and lenders.',
+      title: 'Transparent Reporting',
+      desc: 'Downloadable automated ML market estimate summary PDFs with clear disclaimers — estimate only, not a statutory bank appraisal.',
     },
   ];
 
@@ -63,7 +63,7 @@ export function WhyRealEstateIqSection() {
             </div>
 
             <div className="pt-4 mt-4 border-t border-white/[0.06] flex items-center gap-1.5 text-[11px] font-semibold text-[#DFBA73]">
-              <span>Verified Standard</span>
+              <span>Platform Feature</span>
               <span className="text-[10px]">→</span>
             </div>
           </div>

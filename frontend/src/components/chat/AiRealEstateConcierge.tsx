@@ -53,11 +53,13 @@ function getAiResponse(userText: string): { text: string; actionLink?: { label: 
   // 3. Investment Yields / High ROI Districts
   if (query.includes('yield') || query.includes('roi') || query.includes('invest') || query.includes('best district') || query.includes('where to buy')) {
     return {
-      text: `Based on RealEstateIQ's 25-District Sri Lanka Market Analysis:
-• **Southern Province (Galle, Matara, Weligama)**: Highest short-term rental / Airbnb yield (~7.5% – 9.2% annual ROI) driven by luxury tourism.
-• **Colombo Suburbs (Rajagiriya, Battaramulla, Dehiwala)**: Best long-term residential rental stability (~5.5% – 6.8% yield) with high tenant demand from diplomatic & IT hubs.
-• **Colombo 03 / 07 Prime**: Premium capital appreciation and wealth preservation benchmark.`,
-      actionLink: { label: 'View 25-District Investment Heatmap', href: '/market' },
+      text: `Illustrative Sri Lanka regional rental overview:
+• **Southern Province (Galle, Matara, Weligama)**: Often targeted for short-term holiday rentals driven by tourism demand.
+• **Colombo Suburbs (Rajagiriya, Battaramulla, Dehiwala)**: Steady long-term residential rental demand near commercial hubs.
+• **Colombo 03 / 07 Prime**: Established prime residential market.
+
+*Note: Figures are general commentary only — check live listings and market analytics for current data.*`,
+      actionLink: { label: 'Explore Sri Lanka Market Analytics', href: '/market' },
     };
   }
 
@@ -78,10 +80,10 @@ With a 20% down payment (Rs. 4M), a 20-year loan of Rs. 16M at 12% interest has 
   // 5. Valuation Engine / How it Works
   if (query.includes('valuation') || query.includes('predict') || query.includes('ai') || query.includes('how it works') || query.includes('model') || query.includes('accuracy')) {
     return {
-      text: `RealEstateIQ uses an advanced **Gradient Boosting Regressor Machine Learning Pipeline** trained on 14,800+ authentic Sri Lankan real estate market listings.
-• Accounts for floor area, district benchmarks, bedroom/bathroom ratios, house age depreciation, and parking.
-• Generates a 95% Confidence Interval and downloadable **Official Valuation Certificate with scannable QR verification**.`,
-      actionLink: { label: 'Get Instant AI Property Valuation', href: '/predict' },
+      text: `RealEstateIQ uses an automated **Machine Learning model** trained on a Sri Lanka housing listings dataset.
+• Accounts for floor area, location, bedroom/bathroom counts, house age, and parking.
+• Outputs an automated market estimate (with an empirical uncertainty range when returned by the live model) and a downloadable **ML Market Estimate Report PDF** — estimate only, not a certified or statutory bank appraisal.`,
+      actionLink: { label: 'Get Automated ML Market Estimate', href: '/predict' },
     };
   }
 
@@ -103,7 +105,7 @@ I can help you with:
 1. Instant property valuation & price benchmarks.
 2. Sri Lanka real estate law, stamp duty, and taxes.
 3. Bank mortgage rates (BOC, Commercial, HNB, Sampath).
-4. Finding high-ROI properties across 25 Sri Lankan districts.
+4. Exploring property listings and market data across Sri Lanka.
 
 What would you like to explore today?`,
     actionLink: { label: 'Search Property Inventory', href: '/properties' },
