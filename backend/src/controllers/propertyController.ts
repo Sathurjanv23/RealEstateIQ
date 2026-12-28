@@ -220,6 +220,46 @@ export const getProperty = async (
   }
 };
 
+// ── List authenticated user's own properties ────────────────────────────────
+export const getMyProperties = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const rawPage = typeof req.query.page === 'string' ? parseInt(req.query.page, 10) : NaN;
+    const rawLimit = typeof req.query.limit === 'string' ? parseInt(req.query.limit, 10) : NaN;
+    const pageNum = Number.isFinite(rawPage) ? Math.min(Math.max(rawPage, 1), 1000) : 1;
+    const limitNum = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 50) : 20;
+    const skip = (pageNum - 1) * limitNum;
+
+    const filter = { createdBy: req.user!._id };
+    const [properties, total] = await Promise.all([
+      Property.find(filter)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limitNum)
+        .lean(),
+      Property.countDocuments(filter),
+    ]);
+
+    res.json({
+      success: true,
+      data: {
+        properties,
+        pagination: {
+          total,
+          page: pageNum,
+          limit: limitNum,
+          pages: Math.ceil(total / limitNum),
+        },
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
 // ── Create property ────────────────────────────────────────────────────────
 export const createProperty = async (
   req: AuthRequest,
