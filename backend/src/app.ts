@@ -8,6 +8,7 @@ import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 
 import { connectDB } from './config/database';
+import { assertProductionConfig, isOriginAllowed } from './config/env';
 import authRoutes from './routes/authRoutes';
 import propertyRoutes from './routes/propertyRoutes';
 import predictionRoutes from './routes/predictionRoutes';
@@ -32,23 +33,10 @@ app.use(
 );
 
 
-const rawCorsOrigin = process.env.CORS_ORIGIN || 'http://localhost:3000';
-const allowedOrigins = rawCorsOrigin.split(',').map((o) => o.trim());
-
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow requests with no origin (e.g. mobile apps, curl, server-to-server)
-      if (!origin) return callback(null, true);
-
-      // Allow if wildcard, explicitly listed, or on any *.vercel.app domain / localhost
-      if (
-        allowedOrigins.includes('*') ||
-        allowedOrigins.includes(origin) ||
-        origin.endsWith('.vercel.app') ||
-        origin.includes('localhost') ||
-        origin.includes('127.0.0.1')
-      ) {
+      if (isOriginAllowed(origin, process.env.CORS_ORIGIN, process.env.NODE_ENV)) {
         return callback(null, true);
       }
 
@@ -131,6 +119,7 @@ app.use(errorHandler);
 
 // ── Start ────────────────────────────────────────────────────────────────────
 const startServer = async () => {
+  assertProductionConfig();
   await connectDB();
   app.listen(PORT, () => {
     logger.info(`RealEstateIQ Backend running on port ${PORT}`);
