@@ -57,15 +57,27 @@ jobs:
 
       - name: Wait for MongoDB to be healthy
         run: |
-          for i in $(seq 1 30); do
-            if mongosh --quiet --eval "db.runCommand('ping').ok" mongodb://127.0.0.1:27017 | grep -q 1; then
-              echo "MongoDB is ready!"
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "MongoDB failed to become ready in time."
-          exit 1
+          node -e "
+            const net = require('net');
+            let attempts = 0;
+            const check = () => {
+              attempts++;
+              const s = net.connect(27017, '127.0.0.1');
+              s.on('connect', () => { s.destroy(); console.log('MongoDB TCP ready!'); process.exit(0); });
+              s.on('error', () => {
+                s.destroy();
+                if (attempts >= 30) { console.error('MongoDB failed to become ready.'); process.exit(1); }
+                setTimeout(check, 2000);
+              });
+            };
+            check();
+          "
+
+      - name: Generate Ephemeral CI JWT Secret
+        run: |
+          SECRET=$(openssl rand -hex 32)
+          echo "::add-mask::$SECRET"
+          echo "JWT_SECRET=$SECRET" >> "$GITHUB_ENV"
 
       - name: Seed Test MongoDB
         working-directory: backend
@@ -73,7 +85,6 @@ jobs:
           MONGODB_URI: mongodb://127.0.0.1:27017/realestate_iq
           MONGO_URI: mongodb://127.0.0.1:27017/realestate_iq
           NODE_ENV: test
-          JWT_SECRET: ci-test-secret-1234567890-abcdef1234567890
         run: npm run seed
 
       - name: Build Backend (TypeScript)
@@ -85,7 +96,6 @@ jobs:
         env:
           MONGODB_URI: mongodb://127.0.0.1:27017/realestate_iq
           MONGO_URI: mongodb://127.0.0.1:27017/realestate_iq
-          JWT_SECRET: ci-test-secret-1234567890-abcdef1234567890
           JWT_EXPIRES_IN: 7d
           NODE_ENV: test
           GOOGLE_CLIENT_ID: "000000000000-ci-test-dummy.apps.googleusercontent.com"
@@ -183,9 +193,10 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Validate Docker Compose Configuration
-        env:
-          JWT_SECRET: ci-compose-validation-placeholder-not-used-in-prod-32chars
-        run: docker compose config --quiet
+        run: |
+          SECRET=$(openssl rand -hex 32)
+          echo "::add-mask::$SECRET"
+          JWT_SECRET="$SECRET" docker compose config --quiet
 
       - name: Build Docker Images
         run: |
