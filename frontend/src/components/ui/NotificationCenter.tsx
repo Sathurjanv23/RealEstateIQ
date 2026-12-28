@@ -15,50 +15,15 @@ export interface NotificationItem {
   actionUrl?: string;
 }
 
-const INITIAL_NOTIFICATIONS: NotificationItem[] = [
-  {
-    id: 'n1',
-    type: 'inquiry',
-    title: 'New Viewing Inquiry',
-    message: 'A prospective buyer requested a viewing appointment for your Colombo 7 property.',
-    time: '12m ago',
-    read: false,
-    actionUrl: '/dashboard',
-  },
-  {
-    id: 'n2',
-    type: 'payment',
-    title: 'PayHere Boost Active',
-    message: 'Your 30-Day Platinum Boost has been activated. Pinned at top of search results.',
-    time: '2h ago',
-    read: false,
-    actionUrl: '/pricing',
-  },
-  {
-    id: 'n3',
-    type: 'market',
-    title: 'District Rate Update',
-    message: 'Southern Province (Galle & Matara) rental yields reached 8.4% benchmark.',
-    time: '1d ago',
-    read: true,
-    actionUrl: '/market',
-  },
-  {
-    id: 'n4',
-    type: 'system',
-    title: 'Verified Agent Status',
-    message: 'Your profile has been authenticated with the Sri Lanka Real Estate Board verification badge.',
-    time: '2d ago',
-    read: true,
-    actionUrl: '/properties',
-  },
-];
-
-export function NotificationCenter() {
+export function NotificationCenter({ items = [] }: { items?: NotificationItem[] }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(items);
   const [activeTab, setActiveTab] = useState<'all' | 'unread'>('all');
   const popoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setNotifications(items);
+  }, [items]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -145,7 +110,9 @@ export function NotificationCenter() {
                 </button>
               )}
               <button
+                type="button"
                 onClick={() => setIsOpen(false)}
+                aria-label="Close notifications"
                 className="text-neutral-400 hover:text-white p-1 rounded-md"
               >
                 <X size={14} />
@@ -218,7 +185,9 @@ export function NotificationCenter() {
                       )}
 
                       <button
+                        type="button"
                         onClick={(e) => deleteNotification(item.id, e)}
+                        aria-label="Dismiss notification"
                         className="text-neutral-500 hover:text-rose-400 p-1 transition-colors"
                         title="Dismiss notification"
                       >
@@ -233,8 +202,11 @@ export function NotificationCenter() {
                 </div>
               ))
             ) : (
-              <div className="p-8 text-center text-neutral-500 text-xs">
-                No notifications found.
+              <div className="p-8 text-center text-neutral-400 text-xs space-y-1">
+                <p className="font-semibold text-neutral-300">No notifications yet</p>
+                <p className="text-[11px] text-neutral-500">
+                  Real-time in-app alerts are not enabled yet. Inquiry and account updates are sent via email.
+                </p>
               </div>
             )}
           </div>
