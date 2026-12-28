@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { User, IUser } from '../models/User';
+import { validateJwtSecret } from '../config/env';
 import { logger } from '../utils/logger';
 
 export interface AuthRequest extends Request {
@@ -28,9 +29,10 @@ export const requireAuth = async (
 
     const token = authHeader.split(' ')[1];
     const jwtSecret = process.env.JWT_SECRET;
+    const secretValidation = validateJwtSecret(jwtSecret, process.env.NODE_ENV);
 
-    if (!jwtSecret) {
-      logger.error('JWT_SECRET is not set in environment variables.');
+    if (!secretValidation.valid || !jwtSecret) {
+      logger.error(`Invalid JWT_SECRET configuration: ${secretValidation.reason}`);
       res.status(500).json({
         success: false,
         message: 'Server configuration error.',
@@ -39,8 +41,22 @@ export const requireAuth = async (
       return;
     }
 
-    const decoded = jwt.verify(token, jwtSecret) as { userId: string };
-    const user = await User.findById(decoded.userId).select('-passwordHash');
+    const decoded = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
+    const userId =
+      decoded && typeof decoded === 'object'
+        ? (decoded as { userId?: unknown }).userId
+        : undefined;
+
+    if (typeof userId !== 'string' || userId.trim().length === 0) {
+      res.status(401).json({
+        success: false,
+        message: 'Invalid token.',
+        code: 'INVALID_TOKEN',
+      });
+      return;
+    }
+
+    const user = await User.findById(userId).select('-passwordHash');
 
     if (!user) {
       res.status(401).json({

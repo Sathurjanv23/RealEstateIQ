@@ -5,6 +5,7 @@ import { User } from '../models/User';
 import { Property } from '../models/Property';
 import { MlModel } from '../models/MlModel';
 import { Dataset } from '../models/Dataset';
+import { validateSeedEnvironment } from '../config/env';
 import { logger } from '../utils/logger';
 
 const MONGO_URI = process.env.MONGODB_URI || process.env.MONGO_URI || 'mongodb://localhost:27017/realestate_iq';
@@ -164,15 +165,23 @@ const seedProperties = [
 ];
 
 async function seed() {
+  const seedCheck = validateSeedEnvironment(process.env);
+  if (!seedCheck.allowed) {
+    logger.error(`Seeding aborted: ${seedCheck.reason}`);
+    process.exit(1);
+  }
+
   try {
     await mongoose.connect(MONGO_URI, {
       dbName: 'realestate_iq',
     });
     logger.info('Connected to MongoDB for seeding...');
 
-    // Create admin + demo user
-    const adminHash = await bcrypt.hash('Admin@123456', 12);
-    const userHash = await bcrypt.hash('User@123456', 12);
+    // Create admin + demo user (override via SEED_ADMIN_PASSWORD / SEED_USER_PASSWORD in non-prod)
+    const adminPassword = process.env.SEED_ADMIN_PASSWORD || 'Admin@123456';
+    const userPassword = process.env.SEED_USER_PASSWORD || 'User@123456';
+    const adminHash = await bcrypt.hash(adminPassword, 12);
+    const userHash = await bcrypt.hash(userPassword, 12);
 
     let adminUser = await User.findOne({ email: 'admin@realestate-iq.com' });
     if (!adminUser) {
@@ -182,7 +191,7 @@ async function seed() {
         passwordHash: adminHash,
         role: 'ADMIN',
       });
-      logger.info('Admin user created: admin@realestate-iq.com / Admin@123456');
+      logger.info('Admin user created: admin@realestate-iq.com');
     }
 
     let demoUser = await User.findOne({ email: 'demo@realestate-iq.com' });
@@ -193,7 +202,7 @@ async function seed() {
         passwordHash: userHash,
         role: 'USER',
       });
-      logger.info('Demo user created: demo@realestate-iq.com / User@123456');
+      logger.info('Demo user created: demo@realestate-iq.com');
     }
 
     // Seed / update properties with real photography
