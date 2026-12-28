@@ -291,9 +291,9 @@ export function NeighborhoodScore({ location, district }: NeighborhoodScoreProps
             </div>
           </div>
           <div>
-            <p className="text-[10px] uppercase font-bold text-neutral-400">Livability Rating</p>
-            <p className="text-sm font-bold text-white">Very High Quality</p>
-            <p className="text-[10px] text-emerald-400 font-medium">Top 8% in Sri Lanka</p>
+            <p className="text-[10px] uppercase font-bold text-neutral-400">Illustrative Overview</p>
+            <p className="text-sm font-bold text-white">{data.grade}</p>
+            <p className="text-[10px] text-amber-300 font-medium">Qualitative guide only</p>
           </div>
         </div>
       </div>
@@ -346,6 +346,13 @@ export function NeighborhoodScore({ location, district }: NeighborhoodScoreProps
           </div>
         ))}
       </div>
+      {/* Honest illustrative disclosure */}
+      <p className="text-[11px] text-neutral-400 flex items-start gap-2 pt-1 border-t border-white/[0.06]">
+        <AlertCircle size={13} className="text-amber-300 shrink-0 mt-0.5" />
+        <span>
+          Indicative editorial profile only — scores are static district summaries, not live crime, school, or municipal statistics. Verify independently before purchasing.
+        </span>
+      </p>
     </div>
   );
 }
