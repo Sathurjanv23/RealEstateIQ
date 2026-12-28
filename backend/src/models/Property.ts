@@ -132,11 +132,10 @@ const propertySchema = new Schema<IProperty>(
   { timestamps: true }
 );
 
-propertySchema.pre('save', function (next) {
+propertySchema.pre('save', function () {
   if (!this.district && this.location) {
     this.district = this.location;
   }
-  next();
 });
 
 // High-performance compound indexes for zero-lag queries under 10k users

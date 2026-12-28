@@ -29,11 +29,10 @@ DATA_PATH = os.path.join(ML_ROOT, "data", "house_data_extended.csv")
 
 
 def _file_sha256(path: str) -> str:
-    h = hashlib.sha256()
+    """Compute SHA-256 hex digest with normalized LF line endings (cross-OS stable)."""
     with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
+        data = f.read().replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
 
 
 def test_predictor_singleton():
