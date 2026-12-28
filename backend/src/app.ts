@@ -63,7 +63,9 @@ const generalLimiter = rateLimit({
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 20,
+  max: Number.parseInt(process.env.AUTH_RATE_LIMIT_MAX || '20', 10) || 20,
+  standardHeaders: true,
+  legacyHeaders: false,
   message: {
     success: false,
     message: 'Too many authentication attempts. Please try again after 15 minutes.',
@@ -71,8 +73,21 @@ const authLimiter = rateLimit({
   },
 });
 
+const predictionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: Number.parseInt(process.env.PREDICTION_RATE_LIMIT_MAX || '40', 10) || 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many valuation requests. Please try again after 15 minutes.',
+    code: 'RATE_LIMIT_EXCEEDED',
+  },
+});
+
 app.use('/api', generalLimiter);
 app.use('/api/auth', authLimiter);
+app.use('/api/predictions/estimate', predictionLimiter);
 
 // ── Compression (Gzip / Brotli for 10K+ users zero-lag payloads) ────────────
 app.use(compression());

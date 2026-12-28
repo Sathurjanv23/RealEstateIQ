@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { Response, NextFunction } from 'express';
 import {
@@ -28,10 +29,12 @@ describe('security config helpers', () => {
       expect(validateJwtSecret('   ', 'test').valid).toBe(false);
     });
 
-    it('rejects short secrets in production', () => {
+    it('rejects short secrets in production (case-insensitive NODE_ENV)', () => {
       const result = validateJwtSecret('x9K!mP2$vL4@nR8&zW1^tY', 'production');
       expect(result.valid).toBe(false);
       expect(result.reason).toMatch(/32/);
+      expect(validateJwtSecret('x9K!mP2$vL4@nR8&zW1^tY', 'PRODUCTION').valid).toBe(false);
+      expect(validateJwtSecret('x9K!mP2$vL4@nR8&zW1^tY', ' Production ').valid).toBe(false);
     });
 
     it.each([
@@ -292,6 +295,32 @@ describe('requireAuth middleware hardening', () => {
 
     await requireAuth(req, res, next);
 
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ success: false, code: 'INVALID_TOKEN' })
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('rejects HS256 JWT with non-ObjectId string userId without querying DB', async () => {
+    process.env.NODE_ENV = 'test';
+    const testSecret = crypto.randomBytes(16).toString('hex');
+    process.env.JWT_SECRET = testSecret;
+    const findByIdSpy = jest.spyOn(User, 'findById');
+
+    const badIdToken = jwt.sign({ userId: 'not-a-valid-object-id' }, testSecret, {
+      algorithm: 'HS256',
+    });
+
+    const req = {
+      headers: { authorization: `Bearer ${badIdToken}` },
+    } as AuthRequest;
+    const res = createMockResponse();
+    const next = jest.fn() as NextFunction;
+
+    await requireAuth(req, res, next);
+
+    expect(findByIdSpy).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(401);
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({ success: false, code: 'INVALID_TOKEN' })

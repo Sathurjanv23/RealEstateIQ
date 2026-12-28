@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import { User, IUser } from '../models/User';
 import { validateJwtSecret } from '../config/env';
 import { logger } from '../utils/logger';
@@ -47,7 +48,11 @@ export const requireAuth = async (
         ? (decoded as { userId?: unknown }).userId
         : undefined;
 
-    if (typeof userId !== 'string' || userId.trim().length === 0) {
+    if (
+      typeof userId !== 'string' ||
+      userId.trim().length === 0 ||
+      !mongoose.Types.ObjectId.isValid(userId)
+    ) {
       res.status(401).json({
         success: false,
         message: 'Invalid token.',

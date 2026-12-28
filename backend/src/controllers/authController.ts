@@ -441,7 +441,14 @@ export const verifyOtpAndRegister = async (
       return;
     }
 
-    if ((otpRecord.attempts ?? 0) >= MAX_OTP_ATTEMPTS) {
+    // Atomically reserve an attempt slot before comparing the hash to prevent
+    // concurrent brute-force requests from bypassing MAX_OTP_ATTEMPTS.
+    const lockedRecord = await Otp.findOneAndUpdate(
+      { _id: otpRecord._id, attempts: { $lt: MAX_OTP_ATTEMPTS } },
+      { $inc: { attempts: 1 } },
+      { new: true }
+    );
+    if (!lockedRecord) {
       await Otp.deleteOne({ _id: otpRecord._id });
       next(
         createError(
@@ -455,8 +462,7 @@ export const verifyOtpAndRegister = async (
 
     const submittedOtp = typeof otp === 'string' ? otp.trim() : '';
     const computedHash = hashOtp(normalizedEmail, submittedOtp);
-    if (!timingSafeEqualStr(otpRecord.otp, computedHash)) {
-      await Otp.updateOne({ _id: otpRecord._id }, { $inc: { attempts: 1 } });
+    if (!timingSafeEqualStr(lockedRecord.otp, computedHash)) {
       next(
         createError(
           'Invalid verification code. Please check your email and try again.',
