@@ -11,6 +11,7 @@ import { Property } from '../models/Property';
 import { Offer } from '../models/Offer';
 import { RentalApplication } from '../models/RentalApplication';
 import { Payment } from '../models/Payment';
+import { Inquiry } from '../models/Inquiry';
 import { emailService } from '../services/emailService';
 import { audit } from '../utils/auditLogger';
 import { createError } from '../middleware/errorHandler';
@@ -51,6 +52,18 @@ export const register = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    // Prevent unverified account creation (pre-account takeover risk) in production.
+    if ((process.env.NODE_ENV || '').trim().toLowerCase() === 'production') {
+      next(
+        createError(
+          'Email OTP verification is required to register. Please use /api/auth/send-otp and /api/auth/verify-register.',
+          403,
+          'EMAIL_OTP_REQUIRED'
+        )
+      );
+      return;
+    }
+
     const { name, email, password } = req.body;
     const normalizedEmail = email.toLowerCase().trim();
 
@@ -62,7 +75,13 @@ export const register = async (
 
     const passwordHash = await bcrypt.hash(password, 12);
 
-    const user = await User.create({ name, email: normalizedEmail, passwordHash, role: 'USER' });
+    const user = await User.create({
+      name,
+      email: normalizedEmail,
+      passwordHash,
+      role: 'USER',
+      emailVerified: false,
+    });
 
     await audit({
       userId: user._id.toString(),
@@ -273,10 +292,59 @@ export const deleteMyAccount = async (
       return;
     }
 
+    // Atomically delete the user FIRST so requireAuth immediately rejects any concurrent
+    // authenticated requests while related PII is swept/anonymized.
+    const deletedUser = await User.findOneAndDelete({ _id: userId });
+    if (!deletedUser) {
+      next(createError('Account not found.', 404, 'NOT_FOUND'));
+      return;
+    }
+
     await Promise.all([
       SavedProperty.deleteMany({ userId }),
       Prediction.deleteMany({ userId }),
       Otp.deleteMany({ email: user.email }),
+      // Scrub buyer/tenant/inquirer PII while retaining non-identifying workflow records
+      Offer.updateMany(
+        { buyerId: userId },
+        {
+          $set: {
+            buyerName: '[DELETED]',
+            buyerEmail: 'deleted@invalid.local',
+            buyerPhone: '[DELETED]',
+            termsMessage: '',
+          },
+        }
+      ),
+      RentalApplication.updateMany(
+        { tenantId: userId },
+        {
+          $set: {
+            fullName: '[DELETED]',
+            email: 'deleted@invalid.local',
+            phone: '[DELETED]',
+            employerOrBusinessName: '',
+            additionalNotes: '',
+          },
+        }
+      ),
+      Inquiry.updateMany(
+        { email: user.email },
+        {
+          $set: {
+            name: '[DELETED]',
+            email: 'deleted@invalid.local',
+            phone: '[DELETED]',
+            preferredDate: '',
+            message: '',
+          },
+        }
+      ),
+      // Deactivate owned listings so no active public listing has a dangling owner
+      Property.updateMany(
+        { createdBy: userId },
+        { $set: { status: 'rejected' } }
+      ),
       // Retain immutable payment ledger records for tax/audit rules, scrubbing contact PII
       Payment.updateMany(
         { userId },
@@ -287,8 +355,6 @@ export const deleteMyAccount = async (
         }
       ),
     ]);
-
-    await User.deleteOne({ _id: userId });
 
     await audit({
       userId: userId.toString(),
@@ -454,6 +520,20 @@ export const googleAuth = async (
     let user = await User.findOne({ $or: orConditions });
 
     if (user) {
+      // Prevent pre-account takeover: refuse silent linking of Google OAuth to an
+      // unverified local password account (attacker would otherwise retain password access).
+      if (!user.googleId && user.emailVerified !== true) {
+        logger.warn('Blocked Google OAuth silent link to unverified local account.');
+        next(
+          createError(
+            'An unverified password account already exists for this email. Please verify or remove it before linking Google Sign-In.',
+            409,
+            'UNVERIFIED_EMAIL_ACCOUNT_EXISTS'
+          )
+        );
+        return;
+      }
+
       let modified = false;
       if (!user.googleId && googleId) {
         user.googleId = googleId;
@@ -473,6 +553,7 @@ export const googleAuth = async (
         googleId,
         avatar: picture || '',
         role: 'USER',
+        emailVerified: true,
       });
 
       await audit({
@@ -651,6 +732,7 @@ export const verifyOtpAndRegister = async (
       email: normalizedEmail,
       passwordHash,
       role: 'USER',
+      emailVerified: true,
     });
 
     await audit({

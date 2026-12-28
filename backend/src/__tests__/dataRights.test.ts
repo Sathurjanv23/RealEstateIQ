@@ -10,7 +10,7 @@ process.env.NODE_ENV = 'test';
 jest.mock('../models/User', () => ({
   User: {
     findById: jest.fn(),
-    deleteOne: jest.fn(),
+    findOneAndDelete: jest.fn(),
   },
 }));
 jest.mock('../models/SavedProperty', () => ({
@@ -20,13 +20,16 @@ jest.mock('../models/Prediction', () => ({
   Prediction: { find: jest.fn(), deleteMany: jest.fn() },
 }));
 jest.mock('../models/Property', () => ({
-  Property: { find: jest.fn() },
+  Property: { find: jest.fn(), updateMany: jest.fn() },
 }));
 jest.mock('../models/Offer', () => ({
-  Offer: { find: jest.fn() },
+  Offer: { find: jest.fn(), updateMany: jest.fn() },
 }));
 jest.mock('../models/RentalApplication', () => ({
-  RentalApplication: { find: jest.fn() },
+  RentalApplication: { find: jest.fn(), updateMany: jest.fn() },
+}));
+jest.mock('../models/Inquiry', () => ({
+  Inquiry: { updateMany: jest.fn() },
 }));
 jest.mock('../models/Payment', () => ({
   Payment: { find: jest.fn(), updateMany: jest.fn() },
@@ -46,6 +49,7 @@ import { Property } from '../models/Property';
 import { Offer } from '../models/Offer';
 import { RentalApplication } from '../models/RentalApplication';
 import { Payment } from '../models/Payment';
+import { Inquiry } from '../models/Inquiry';
 import { Otp } from '../models/Otp';
 import { DELETE_ACCOUNT_CONFIRMATION } from '../controllers/authController';
 
@@ -123,8 +127,12 @@ describe('Data Rights Endpoints (REIQ-093)', () => {
     (SavedProperty.deleteMany as jest.Mock).mockResolvedValue({ deletedCount: 1 });
     (Prediction.deleteMany as jest.Mock).mockResolvedValue({ deletedCount: 2 });
     (Otp.deleteMany as jest.Mock).mockResolvedValue({ deletedCount: 0 });
+    (Offer.updateMany as jest.Mock).mockResolvedValue({ modifiedCount: 1 });
+    (RentalApplication.updateMany as jest.Mock).mockResolvedValue({ modifiedCount: 1 });
+    (Inquiry.updateMany as jest.Mock).mockResolvedValue({ modifiedCount: 1 });
+    (Property.updateMany as jest.Mock).mockResolvedValue({ modifiedCount: 1 });
     (Payment.updateMany as jest.Mock).mockResolvedValue({ modifiedCount: 1 });
-    (User.deleteOne as jest.Mock).mockResolvedValue({ deletedCount: 1 });
+    (User.findOneAndDelete as jest.Mock).mockResolvedValue(baseUser);
 
     // Wrong password -> 401
     const badRes = await request(app)
@@ -132,21 +140,60 @@ describe('Data Rights Endpoints (REIQ-093)', () => {
       .set('Authorization', `Bearer ${userToken}`)
       .send({ password: 'wrong-password' });
     expect(badRes.status).toBe(401);
-    expect(User.deleteOne).not.toHaveBeenCalled();
+    expect(User.findOneAndDelete).not.toHaveBeenCalled();
 
-    // Correct password -> 200 and cleans PII
+    // Correct password -> 200 and cleans PII across all collections
     const okRes = await request(app)
       .delete('/api/auth/me')
       .set('Authorization', `Bearer ${userToken}`)
       .send({ password: 'correct-password' });
     expect(okRes.status).toBe(200);
+    expect(User.findOneAndDelete).toHaveBeenCalledWith({ _id: USER_ID });
     expect(SavedProperty.deleteMany).toHaveBeenCalledWith({ userId: USER_ID });
     expect(Prediction.deleteMany).toHaveBeenCalledWith({ userId: USER_ID });
+    expect(Offer.updateMany).toHaveBeenCalledWith(
+      { buyerId: USER_ID },
+      {
+        $set: {
+          buyerName: '[DELETED]',
+          buyerEmail: 'deleted@invalid.local',
+          buyerPhone: '[DELETED]',
+          termsMessage: '',
+        },
+      }
+    );
+    expect(RentalApplication.updateMany).toHaveBeenCalledWith(
+      { tenantId: USER_ID },
+      {
+        $set: {
+          fullName: '[DELETED]',
+          email: 'deleted@invalid.local',
+          phone: '[DELETED]',
+          employerOrBusinessName: '',
+          additionalNotes: '',
+        },
+      }
+    );
+    expect(Inquiry.updateMany).toHaveBeenCalledWith(
+      { email: 'alice@example.com' },
+      {
+        $set: {
+          name: '[DELETED]',
+          email: 'deleted@invalid.local',
+          phone: '[DELETED]',
+          preferredDate: '',
+          message: '',
+        },
+      }
+    );
+    expect(Property.updateMany).toHaveBeenCalledWith(
+      { createdBy: USER_ID },
+      { $set: { status: 'rejected' } }
+    );
     expect(Payment.updateMany).toHaveBeenCalledWith(
       { userId: USER_ID },
       { $set: { customerDetails: { name: '[DELETED]', email: 'deleted@invalid.local' } } }
     );
-    expect(User.deleteOne).toHaveBeenCalledWith({ _id: USER_ID });
   });
 
   it('requires explicit confirmation phrase for OAuth-only account deletion', async () => {
@@ -161,8 +208,12 @@ describe('Data Rights Endpoints (REIQ-093)', () => {
     (SavedProperty.deleteMany as jest.Mock).mockResolvedValue({ deletedCount: 0 });
     (Prediction.deleteMany as jest.Mock).mockResolvedValue({ deletedCount: 0 });
     (Otp.deleteMany as jest.Mock).mockResolvedValue({ deletedCount: 0 });
+    (Offer.updateMany as jest.Mock).mockResolvedValue({ modifiedCount: 0 });
+    (RentalApplication.updateMany as jest.Mock).mockResolvedValue({ modifiedCount: 0 });
+    (Inquiry.updateMany as jest.Mock).mockResolvedValue({ modifiedCount: 0 });
+    (Property.updateMany as jest.Mock).mockResolvedValue({ modifiedCount: 0 });
     (Payment.updateMany as jest.Mock).mockResolvedValue({ modifiedCount: 0 });
-    (User.deleteOne as jest.Mock).mockResolvedValue({ deletedCount: 1 });
+    (User.findOneAndDelete as jest.Mock).mockResolvedValue({ _id: USER_ID });
 
     const missingRes = await request(app)
       .delete('/api/auth/me')
@@ -170,13 +221,13 @@ describe('Data Rights Endpoints (REIQ-093)', () => {
       .send({ confirmation: 'yes' });
     expect(missingRes.status).toBe(400);
     expect(missingRes.body.code).toBe('CONFIRMATION_REQUIRED');
-    expect(User.deleteOne).not.toHaveBeenCalled();
+    expect(User.findOneAndDelete).not.toHaveBeenCalled();
 
     const okRes = await request(app)
       .delete('/api/auth/me')
       .set('Authorization', `Bearer ${userToken}`)
       .send({ confirmation: DELETE_ACCOUNT_CONFIRMATION });
     expect(okRes.status).toBe(200);
-    expect(User.deleteOne).toHaveBeenCalledWith({ _id: USER_ID });
+    expect(User.findOneAndDelete).toHaveBeenCalledWith({ _id: USER_ID });
   });
 });
