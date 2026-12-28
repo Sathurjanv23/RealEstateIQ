@@ -83,12 +83,10 @@ MODEL_VERSION_PREFIX = {
 
 
 def compute_sha256(path: str) -> str:
-    """Compute SHA-256 hex digest of a file."""
-    digest = hashlib.sha256()
+    """Compute SHA-256 hex digest of a file with normalized LF line endings."""
     with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+        data = f.read().replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
 
 
 def load_and_validate(path: str) -> pd.DataFrame:

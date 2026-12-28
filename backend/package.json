@@ -7,7 +7,7 @@
     "dev": "ts-node-dev --respawn --transpile-only src/app.ts",
     "build": "tsc",
     "start": "node dist/app.js",
-    "test": "jest --forceExit --detectOpenHandles --testTimeout=15000",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --forceExit --detectOpenHandles --testTimeout=15000",
     "seed": "ts-node --transpile-only src/utils/seeder.ts"
   },
   "dependencies": {
