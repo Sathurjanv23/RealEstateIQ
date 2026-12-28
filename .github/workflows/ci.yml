@@ -171,6 +171,10 @@ jobs:
         working-directory: frontend
         run: npm test
 
+      - name: Verify i18n Key Parity & Honest Copy
+        working-directory: frontend
+        run: node scripts/check-i18n-parity.mjs
+
       - name: Build Next.js Application
         working-directory: frontend
         env:
