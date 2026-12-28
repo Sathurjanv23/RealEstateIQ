@@ -50,6 +50,18 @@ async def health_check():
         )
 
 
+@router.get("/ready", response_model=HealthResponse, tags=["Health"])
+async def readiness_check():
+    """Readiness probe: returns 200 only when the ML model is loaded, otherwise 503."""
+    predictor = get_predictor()
+    return HealthResponse(
+        status="ok",
+        model_version=predictor.model_version,
+        algorithm=predictor.algorithm,
+        model_loaded=True,
+    )
+
+
 @router.get("/model-info", response_model=ModelInfoResponse, tags=["Model"])
 async def model_info():
     """Returns detailed model metadata including honest evaluation metrics."""
