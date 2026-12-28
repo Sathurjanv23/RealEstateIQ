@@ -57,9 +57,8 @@ export default function TermsPage() {
               <AlertTriangle size={18} /> 2. Machine Learning Valuation Disclaimer
             </h2>
             <p className="text-xs text-neutral-200 leading-relaxed">
-              RealEstateIQ leverages algorithmic machine learning pipelines (Gradient Boosting Regressors)
-              calibrated across 14,800+ authentic transactions across 23 administrative districts in Sri Lanka
-              to generate fair-market estimates and statistical confidence intervals.
+              RealEstateIQ uses machine learning regression models trained on Sri Lankan housing market listings
+              to generate automated market price estimates and, where available, empirical prediction ranges.
             </p>
             <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-neutral-300 text-[11px] leading-relaxed">
               <strong className="text-amber-400 font-bold block mb-1">STATUTORY LEGAL NOTICE:</strong>

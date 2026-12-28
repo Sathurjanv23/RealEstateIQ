@@ -68,7 +68,7 @@ export function PropertyIntelligenceSearch() {
             </h2>
           </div>
           <span className="text-[11px] text-neutral-400 font-medium hidden sm:inline-block">
-            Calibrated on 14,833 authentic Sri Lanka market transactions
+            Automated estimates powered by Sri Lankan housing market listings
           </span>
         </div>
 
