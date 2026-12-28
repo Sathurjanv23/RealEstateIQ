@@ -37,6 +37,14 @@ export interface ShapBreakdown {
   summary: string;
 }
 
+export interface MlPredictionInterval {
+  low: number;
+  high: number;
+  level: number;
+  method: string;
+  empirical_coverage?: number | null;
+}
+
 export interface MlPredictResponse {
   predicted_price: number;
   price_per_sqft: number | null;
@@ -45,7 +53,22 @@ export interface MlPredictResponse {
   dataset_version: string;
   feature_importance: Record<string, number>;
   shap_breakdown?: ShapBreakdown | null;
+  prediction_interval?: MlPredictionInterval | null;
+  explanation_method?: string | null;
+  low_data_warning?: boolean;
+  district_sample_count?: number | null;
   disclaimer: string;
+}
+
+export function mapPredictionInterval(interval?: MlPredictionInterval | null) {
+  if (!interval) return null;
+  return {
+    low: interval.low,
+    high: interval.high,
+    level: interval.level,
+    method: interval.method,
+    empiricalCoverage: interval.empirical_coverage ?? null,
+  };
 }
 
 /**
@@ -89,4 +112,3 @@ export async function getMlModelInfo(): Promise<Record<string, unknown> | null> 
     return null;
   }
 }
-
