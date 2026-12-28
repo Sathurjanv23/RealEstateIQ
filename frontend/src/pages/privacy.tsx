@@ -85,7 +85,7 @@ export default function PrivacyPolicyPage() {
               <li>To calibrate algorithmic price estimates and market intelligence benchmarks.</li>
               <li>To facilitate direct buyer-to-seller communication and verified WhatsApp inquiries.</li>
               <li>To prevent fraudulent property postings and maintain platform security.</li>
-              <li>To issue verifiable PDF valuation certificates registered on our tamper-evident ledger.</li>
+              <li>To generate downloadable automated ML valuation estimate summary PDFs.</li>
             </ul>
           </section>
 

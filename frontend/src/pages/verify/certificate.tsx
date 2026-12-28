@@ -2,56 +2,54 @@ import Head from 'next/head';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
 import {
-  ShieldCheck,
-  CheckCircle2,
+  Info,
   Calendar,
   MapPin,
   Home,
   Bed,
   Bath,
   ArrowRight,
-  ExternalLink,
-  Award,
+  FileText,
+  AlertTriangle,
 } from 'lucide-react';
 import { WhatsAppButton } from '../../components/ui/WhatsAppButton';
 import { getValuationWhatsAppUrl } from '../../utils/whatsapp';
 import { BrandLogo } from '../../components/ui/BrandLogo';
 
-export default function CertificateVerificationPage() {
+export default function CertificateReferencePage() {
   const router = useRouter();
-  const {
-    id = 'RIQ-OFFICIAL',
-    loc = 'Colombo',
-    val = '25000000',
-    area = '2000',
-    beds = '3',
-    baths = '2',
-    date,
-  } = router.query;
+  const { id, loc, val, area, beds, baths, date } = router.query;
 
-  const certId = String(id);
-  const location = String(loc);
-  const valuationPrice = Number(val) || 25000000;
-  const propertyArea = Number(area) || 2000;
-  const bedrooms = Number(beds) || 3;
-  const bathrooms = Number(baths) || 2;
-  const issueDate = date ? String(date) : new Date().toLocaleDateString();
+  const certId = typeof id === 'string' && id.trim() ? id.trim() : '—';
+  const location = typeof loc === 'string' && loc.trim() ? loc.trim() : '—';
+  const parsedVal = Number(val);
+  const valuationPrice = Number.isFinite(parsedVal) && parsedVal > 0 ? parsedVal : null;
+  const parsedArea = Number(area);
+  const propertyArea = Number.isFinite(parsedArea) && parsedArea > 0 ? parsedArea : null;
+  const parsedBeds = Number(beds);
+  const bedrooms = Number.isFinite(parsedBeds) && parsedBeds >= 0 ? parsedBeds : null;
+  const parsedBaths = Number(baths);
+  const bathrooms = Number.isFinite(parsedBaths) && parsedBaths >= 0 ? parsedBaths : null;
+  const issueDate = typeof date === 'string' && date.trim() ? date.trim() : '—';
 
-  const whatsappUrl = getValuationWhatsAppUrl({
-    certificateId: certId,
-    location,
-    area: propertyArea,
-    bedrooms,
-    predictedPrice: valuationPrice,
-  });
+  const whatsappUrl =
+    valuationPrice !== null && location !== '—'
+      ? getValuationWhatsAppUrl({
+          certificateId: certId,
+          location,
+          area: propertyArea ?? 0,
+          bedrooms: bedrooms ?? 0,
+          predictedPrice: valuationPrice,
+        })
+      : null;
 
   return (
     <>
       <Head>
-        <title>Digital Certificate Verification — RealEstateIQ</title>
+        <title>Estimate Summary Reference — RealEstateIQ</title>
         <meta
           name="description"
-          content="Authentic real estate valuation verification registry powered by machine learning algorithms calibrated across Sri Lanka."
+          content="Shared automated ML property estimate summary reference from RealEstateIQ Sri Lanka. Not a statutory appraisal or independently verified certificate."
         />
       </Head>
 
@@ -61,65 +59,62 @@ export default function CertificateVerificationPage() {
           <div className="max-w-4xl mx-auto flex items-center justify-between">
             <BrandLogo size="md" variant="luxury" />
 
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-[#00DC82]/15 text-[#00DC82] border border-[#00DC82]/30">
-              <CheckCircle2 size={13} /> Registry Live
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/30">
+              <Info size={13} /> Reference Summary Only
             </span>
           </div>
         </header>
 
-        {/* Main Verification Card */}
+        {/* Main Reference Summary Card */}
         <main className="max-w-2xl w-full mx-auto px-4 py-10 space-y-6">
-          {/* Certificate Verified Banner */}
-          <div className="luxury-glass-card p-8 sm:p-10 text-center relative overflow-hidden border border-[#00DC82]/40 shadow-2xl">
-            {/* Ambient background glow */}
-            <div className="absolute -top-20 -right-20 w-56 h-56 bg-[#00DC82]/15 rounded-full blur-3xl pointer-events-none" />
-            <div className="absolute -bottom-20 -left-20 w-56 h-56 bg-[#DFBA73]/15 rounded-full blur-3xl pointer-events-none" />
-
-            <div className="w-16 h-16 rounded-2xl bg-[#00DC82]/15 border border-[#00DC82]/40 text-[#00DC82] flex items-center justify-center mx-auto mb-4 shadow-lg shadow-[#00DC82]/10">
-              <ShieldCheck size={32} />
+          <div className="luxury-glass-card p-8 sm:p-10 text-center relative overflow-hidden border border-amber-500/30 shadow-2xl">
+            <div className="w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center mx-auto mb-4">
+              <AlertTriangle size={30} />
             </div>
 
-            <span className="inline-block text-[11px] uppercase tracking-widest font-bold px-3 py-1 rounded-full bg-[#00DC82]/20 text-[#00DC82] border border-[#00DC82]/40 mb-2">
-              Official Certificate Verified ✓
+            <span className="inline-block text-[11px] uppercase tracking-widest font-bold px-3 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 mb-2">
+              Unverified URL Reference
             </span>
 
             <h1 className="text-2xl sm:text-3xl font-serif font-bold text-white tracking-tight mt-1">
-              Valuation Authenticity Certified
+              Automated Estimate Summary
             </h1>
-            <p className="text-xs text-neutral-400 mt-2 max-w-md mx-auto">
-              This digital document has been verified against the RealEstateIQ machine learning appraisal ledger.
+            <p className="text-xs text-neutral-400 mt-2 max-w-md mx-auto leading-relaxed">
+              The values below are loaded directly from the shared link parameters and have{' '}
+              <strong className="text-neutral-200">not</strong> been cryptographically verified against a
+              backend registry. Run a fresh estimate on RealEstateIQ for current output.
             </p>
 
             {/* Reference ID Pill */}
             <div className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#090D14] border border-white/[0.1] font-mono text-xs">
-              <span className="text-neutral-400">Certificate ID:</span>
+              <span className="text-neutral-400">Reference ID:</span>
               <strong className="text-[#DFBA73] font-bold">{certId}</strong>
             </div>
 
             {/* Valuation Price Highlight */}
             <div className="mt-7 pt-6 border-t border-white/[0.08]">
               <p className="text-[11px] uppercase font-bold text-neutral-400 tracking-wider mb-1">
-                Certified Fair Market Valuation
+                Link-Provided Estimated Amount
               </p>
               <div className="text-4xl sm:text-5xl font-serif font-black text-[#DFBA73] tracking-tight">
-                Rs. {valuationPrice.toLocaleString()}
+                {valuationPrice !== null ? `Rs. ${valuationPrice.toLocaleString()}` : '—'}
               </div>
               <p className="text-xs text-neutral-400 mt-1 font-medium">
-                Sri Lankan Rupees (LKR)
+                Sri Lankan Rupees (LKR) — Estimate Only, Not a Statutory Appraisal
               </p>
             </div>
           </div>
 
-          {/* Evaluated Asset Specifications */}
+          {/* Link-provided Asset Specifications */}
           <div className="luxury-glass-card p-6 space-y-4">
             <h2 className="text-sm font-serif font-bold text-white uppercase tracking-wider flex items-center gap-2">
-              <Award size={15} className="text-[#DFBA73]" /> Appraised Asset Profile
+              <FileText size={15} className="text-[#DFBA73]" /> Referenced Property Parameters
             </h2>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
               <div className="p-3 rounded-xl bg-[#090D14] border border-white/[0.08]">
                 <p className="text-neutral-400 font-medium flex items-center gap-1.5 mb-1">
-                  <MapPin size={13} className="text-[#DFBA73]" /> District
+                  <MapPin size={13} className="text-[#DFBA73]" /> Location
                 </p>
                 <p className="font-bold text-white text-sm">{location}</p>
               </div>
@@ -128,59 +123,74 @@ export default function CertificateVerificationPage() {
                 <p className="text-neutral-400 font-medium flex items-center gap-1.5 mb-1">
                   <Home size={13} className="text-[#DFBA73]" /> Floor Area
                 </p>
-                <p className="font-bold text-white text-sm">{propertyArea.toLocaleString()} sqft</p>
+                <p className="font-bold text-white text-sm">
+                  {propertyArea !== null ? `${propertyArea.toLocaleString()} sqft` : '—'}
+                </p>
               </div>
 
               <div className="p-3 rounded-xl bg-[#090D14] border border-white/[0.08]">
                 <p className="text-neutral-400 font-medium flex items-center gap-1.5 mb-1">
                   <Bed size={13} className="text-[#DFBA73]" /> Bedrooms
                 </p>
-                <p className="font-bold text-white text-sm">{bedrooms} Beds</p>
+                <p className="font-bold text-white text-sm">
+                  {bedrooms !== null ? `${bedrooms} Beds` : '—'}
+                </p>
               </div>
 
               <div className="p-3 rounded-xl bg-[#090D14] border border-white/[0.08]">
                 <p className="text-neutral-400 font-medium flex items-center gap-1.5 mb-1">
                   <Bath size={13} className="text-[#DFBA73]" /> Bathrooms
                 </p>
-                <p className="font-bold text-white text-sm">{bathrooms} Baths</p>
+                <p className="font-bold text-white text-sm">
+                  {bathrooms !== null ? `${bathrooms} Baths` : '—'}
+                </p>
               </div>
 
               <div className="p-3 rounded-xl bg-[#090D14] border border-white/[0.08]">
                 <p className="text-neutral-400 font-medium flex items-center gap-1.5 mb-1">
-                  <Calendar size={13} className="text-[#DFBA73]" /> Issue Date
+                  <Calendar size={13} className="text-[#DFBA73]" /> Summary Date
                 </p>
                 <p className="font-bold text-white text-sm">{issueDate}</p>
               </div>
 
               <div className="p-3 rounded-xl bg-[#090D14] border border-white/[0.08]">
                 <p className="text-neutral-400 font-medium flex items-center gap-1.5 mb-1">
-                  <ShieldCheck size={13} className="text-[#00DC82]" /> Audit Status
+                  <Info size={13} className="text-amber-300" /> Verification
                 </p>
-                <p className="font-bold text-[#00DC82] text-sm">Verified 100%</p>
+                <p className="font-bold text-amber-300 text-sm">Not Verified</p>
               </div>
             </div>
           </div>
 
-          {/* Action CTAs: WhatsApp Inquiry & New Appraisal */}
+          {/* Action CTAs */}
           <div className="p-6 rounded-2xl bg-[#090D14] border border-white/[0.08] flex flex-col sm:flex-row items-center justify-between gap-4">
             <div>
-              <h3 className="text-sm font-serif font-bold text-white">Have questions about this certificate?</h3>
+              <h3 className="text-sm font-serif font-bold text-white">Need a fresh property estimate?</h3>
               <p className="text-xs text-neutral-400 mt-0.5">
-                Connect directly with our chartered appraisal team on WhatsApp.
+                Re-run the live valuation tool with current parameters, or inquire via WhatsApp.
               </p>
             </div>
-            <WhatsAppButton
-              href={whatsappUrl}
-              label="1-Click WhatsApp Advisory"
-              sublabel="Instant Broker Chat"
-              className="w-full sm:w-auto shrink-0"
-            />
+            {whatsappUrl ? (
+              <WhatsAppButton
+                href={whatsappUrl}
+                label="WhatsApp Inquiry"
+                sublabel="Discuss Estimate"
+                className="w-full sm:w-auto shrink-0"
+              />
+            ) : (
+              <Link
+                href="/predict"
+                className="btn-primary text-xs py-2.5 px-5 font-bold w-full sm:w-auto shrink-0"
+              >
+                Run New Estimate
+              </Link>
+            )}
           </div>
 
           {/* Back links */}
           <div className="flex items-center justify-between text-xs text-neutral-400 pt-2">
             <Link href="/predict" className="hover:text-[#DFBA73] transition-colors flex items-center gap-1">
-              ← Value another property
+              ← Run another estimate
             </Link>
             <Link href="/properties" className="hover:text-[#DFBA73] transition-colors flex items-center gap-1">
               Browse Sri Lanka properties <ArrowRight size={13} />
@@ -188,9 +198,8 @@ export default function CertificateVerificationPage() {
           </div>
         </main>
 
-        {/* Footer */}
         <footer className="border-t border-white/[0.08] py-6 text-center text-xs text-neutral-500">
-          <p>© {new Date().getFullYear()} RealEstateIQ — Institutional Real Estate Machine Learning Platform. Sri Lanka.</p>
+          <p>© {new Date().getFullYear()} RealEstateIQ — Automated Real Estate Estimate Platform, Sri Lanka. Not a statutory appraisal.</p>
         </footer>
       </div>
     </>

@@ -39,7 +39,7 @@ export default function AdminDatasetsPage() {
           <div className="luxury-glass-card p-4 border border-[#DFBA73]/30 bg-[#DFBA73]/10 flex gap-3 items-center">
             <ShieldCheck size={18} className="text-[#DFBA73] shrink-0" />
             <p className="text-xs text-neutral-300 font-medium">
-              Calibrated on authentic Sri Lankan property transaction datasets across all 23 districts (Western, Central, Southern, Northern, and Eastern provinces).
+              Audit registered housing market dataset versions, row counts, and linked model metadata.
             </p>
           </div>
 

@@ -60,15 +60,15 @@ export default function PricingPage() {
     {
       id: 'featured_listing_7d',
       title: 'Gold Boost (7 Days)',
-      description: 'Pin your property to the top of search results and category pages for 7 days. 5x more buyer views.',
+      description: 'Pin your property prominently in search results and category pages for 7 days.',
       price: 2500,
       currency: 'LKR',
       durationDays: 7,
       badge: 'Gold Featured',
       features: [
-        'Top placement in search results',
+        'Increased visibility in search results',
         'Golden Featured luxury badge',
-        '5x more buyer inquiries',
+        'Prominent placement for buyers',
         'Active for 7 full days',
       ],
     },
@@ -83,7 +83,7 @@ export default function PricingPage() {
       popular: true,
       features: [
         'Homepage premium carousel spotlight',
-        'Guaranteed #1 search ranking',
+        'Priority search placement',
         'Platinum Luxury Shield badge',
         'Direct 1-click WhatsApp leads',
         'Active for 30 full days',
@@ -134,9 +134,10 @@ export default function PricingPage() {
       // Submit form directly to PayHere payment gateway
       const form = document.createElement('form');
       form.method = 'POST';
-      form.action = payhereParams.sandbox
+  const formAction = payhereParams.sandbox
         ? 'https://sandbox.payhere.lk/pay/checkout'
         : 'https://www.payhere.lk/pay/checkout';
+      form.action = formAction;
 
       Object.entries(payhereParams).forEach(([key, value]) => {
         const input = document.createElement('input');

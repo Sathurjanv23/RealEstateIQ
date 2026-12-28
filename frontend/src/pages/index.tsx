@@ -33,7 +33,7 @@ export default function LandingPage() {
         <title>RealEstateIQ — AI-Powered Real Estate Valuation & Market Intelligence Platform</title>
         <meta
           name="description"
-          content="Discover the true value of Sri Lankan property. AI-powered property valuation and market intelligence built from 14,833 authentic market records across 23 districts."
+          content="Explore Sri Lankan property prices with RealEstateIQ. Automated ML market estimates and listing analytics across Sri Lanka."
         />
         <meta property="og:title" content="RealEstateIQ — Sri Lanka Real Estate Intelligence" />
         <meta
@@ -79,7 +79,7 @@ export default function LandingPage() {
 
             {/* Supporting Text */}
             <p className="text-sm sm:text-lg md:text-xl text-neutral-300 max-w-2xl mb-8 sm:mb-10 font-normal leading-relaxed">
-              AI-powered property valuation and market intelligence built from real Sri Lankan market data across 23 districts.
+              Automated property price estimates and market intelligence trained on Sri Lankan housing market listings.
             </p>
 
             {/* Primary & Secondary Action CTAs */}

@@ -22,13 +22,13 @@ export default function PaymentSuccessPage() {
 
             <div className="space-y-2">
               <span className="badge-gold text-[10px] uppercase font-bold tracking-wider">
-                Transaction Verified
+                Return Received
               </span>
               <h1 className="text-2xl sm:text-3xl font-serif font-black text-white">
-                Payment Completed!
+                Processing Your Payment
               </h1>
               <p className="text-neutral-300 text-xs leading-relaxed">
-                Thank you! Your payment via PayHere has been confirmed. Your listing boost has been automatically activated across RealEstateIQ.
+                Thank you for completing checkout with PayHere. Your listing boost or membership activates once our server receives and verifies PayHere&apos;s payment notification (IPN). Please check your dashboard or payment history for confirmed status.
               </p>
               {order_id && (
                 <p className="text-[11px] font-mono text-neutral-400 bg-white/5 py-1.5 px-3 rounded-lg inline-block mt-2">
