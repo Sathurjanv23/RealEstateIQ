@@ -1,6 +1,7 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
 export type PaymentStatus = 'pending' | 'completed' | 'failed' | 'cancelled';
+export type EntitlementStatus = 'pending' | 'processing' | 'granted' | 'failed';
 export type PackageType = 
   | 'featured_listing_7d' 
   | 'featured_listing_30d' 
@@ -17,6 +18,12 @@ export interface IPayment extends Document {
   status: PaymentStatus;
   paymentMethod: string;
   payherePaymentId?: string;
+  paidAt?: Date;
+  lastWebhookStatusCode?: string;
+  webhookProcessedAt?: Date;
+  entitlementStatus?: EntitlementStatus;
+  entitlementGrantedAt?: Date;
+  sandbox?: boolean;
   customerDetails: {
     name: string;
     email: string;
@@ -73,6 +80,30 @@ const paymentSchema = new Schema<IPayment>(
     },
     payherePaymentId: {
       type: String,
+    },
+    paidAt: {
+      type: Date,
+      default: null,
+    },
+    lastWebhookStatusCode: {
+      type: String,
+    },
+    webhookProcessedAt: {
+      type: Date,
+      default: null,
+    },
+    entitlementStatus: {
+      type: String,
+      enum: ['pending', 'processing', 'granted', 'failed'],
+      default: 'pending',
+    },
+    entitlementGrantedAt: {
+      type: Date,
+      default: null,
+    },
+    sandbox: {
+      type: Boolean,
+      default: false,
     },
     customerDetails: {
       name: { type: String, required: true },
