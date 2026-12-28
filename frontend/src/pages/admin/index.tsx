@@ -33,7 +33,11 @@ export default function AdminDashboardPage() {
     if (!isLoading && (!isAuthenticated || !isAdmin)) router.push('/dashboard');
   }, [isLoading, isAuthenticated, isAdmin, router]);
 
-  const { data: dashData } = useQuery({
+  const {
+    data: dashData,
+    isError: dashError,
+    refetch: refetchDash,
+  } = useQuery({
     queryKey: ['adminDashboard'],
     queryFn: adminService.getDashboard,
     enabled: isAuthenticated && isAdmin,
@@ -64,6 +68,20 @@ export default function AdminDashboardPage() {
             </div>
           </div>
 
+          {/* Error Banner */}
+          {dashError && (
+            <div className="p-4 rounded-xl border border-red-500/30 bg-red-500/10 flex items-center justify-between gap-4 text-xs text-red-200">
+              <span>Unable to load admin dashboard metrics.</span>
+              <button
+                type="button"
+                onClick={() => refetchDash()}
+                className="underline font-bold text-[#DFBA73]"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           {/* Metrics */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <MetricCard label="Registered Users" value={metrics?.totalUsers ?? '—'} icon={<Users size={20} />} />
@@ -80,10 +98,24 @@ export default function AdminDashboardPage() {
               </h3>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 {[
-                  { label: 'Model Version', value: metrics.activeModel.version },
-                  { label: 'Algorithm', value: metrics.activeModel.algorithm },
-                  { label: 'Calibration R²', value: metrics.activeModel.r2 != null ? metrics.activeModel.r2.toFixed(4) : '—' },
-                  { label: 'Mean Abs Error', value: metrics.activeModel.mae != null ? `Rs. ${Math.round(metrics.activeModel.mae).toLocaleString()}` : '—' },
+                  { label: 'Model Version', value: metrics.activeModel.version || '—' },
+                  { label: 'Algorithm', value: metrics.activeModel.algorithm || '—' },
+                  {
+                    label: 'Holdout R²',
+                    value:
+                      typeof metrics.activeModel.r2 === 'number' &&
+                      Number.isFinite(metrics.activeModel.r2)
+                        ? metrics.activeModel.r2.toFixed(4)
+                        : '—',
+                  },
+                  {
+                    label: 'Mean Abs Error',
+                    value:
+                      typeof metrics.activeModel.mae === 'number' &&
+                      Number.isFinite(metrics.activeModel.mae)
+                        ? `Rs. ${Math.round(metrics.activeModel.mae).toLocaleString()}`
+                        : '—',
+                  },
                 ].map((stat) => (
                   <div key={stat.label} className="p-4 rounded-xl bg-[#090D14] border border-white/[0.08] text-center">
                     <p className="text-[10px] uppercase font-bold text-neutral-400 mb-1">{stat.label}</p>

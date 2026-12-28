@@ -90,16 +90,28 @@ export function AiValuationSection() {
   };
 
   // Honest empirical interval from backend if available (never fabricate ±6%)
-  const predictedValue = prediction?.predictedPrice || null;
-  const pricePerSqft = prediction?.pricePerSqft || (predictedValue ? Math.round(predictedValue / area) : null);
+  const predictedValue =
+    prediction?.predictedPrice != null &&
+    Number.isFinite(prediction.predictedPrice) &&
+    prediction.predictedPrice > 0
+      ? prediction.predictedPrice
+      : null;
+  const pricePerSqft =
+    prediction?.pricePerSqft != null && Number.isFinite(prediction.pricePerSqft)
+      ? Math.round(prediction.pricePerSqft)
+      : predictedValue && area > 0
+      ? Math.round(predictedValue / area)
+      : null;
   const interval = prediction?.predictionInterval;
   const hasInterval =
     interval != null && Number.isFinite(interval.low) && Number.isFinite(interval.high);
   const intervalLevelPct = hasInterval ? Math.round((interval.level ?? 0.9) * 100) : null;
 
   const featImportance = prediction?.featureImportance || {};
-  const formatWeight = (key: string): string | null =>
-    featImportance[key] != null ? (featImportance[key] * 100).toFixed(1) : null;
+  const formatWeight = (key: string): string | null => {
+    const val = featImportance[key];
+    return typeof val === 'number' && Number.isFinite(val) ? (val * 100).toFixed(1) : null;
+  };
   const areaWeight = formatWeight('area');
   const bathWeight = formatWeight('bathrooms');
   const ageWeight = formatWeight('house_age');
@@ -307,8 +319,19 @@ export function AiValuationSection() {
 
           {/* Primary Predicted Value */}
           <div className="mb-6">
-            <p className="text-xs text-neutral-400 mb-1 font-medium">Authentic Estimated Valuation</p>
-            {loading && !predictedValue ? (
+            <p className="text-xs text-neutral-400 mb-1 font-medium">Automated ML Market Estimate</p>
+            {error && !predictedValue ? (
+              <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-200 space-y-2">
+                <p>{error}</p>
+                <button
+                  type="button"
+                  onClick={fetchRealPrediction}
+                  className="text-[#DFBA73] underline font-semibold"
+                >
+                  Retry estimate
+                </button>
+              </div>
+            ) : loading && !predictedValue ? (
               <div className="h-12 w-48 bg-white/[0.05] rounded-xl animate-pulse my-2" />
             ) : predictedValue ? (
               <>
@@ -320,10 +343,19 @@ export function AiValuationSection() {
                 <p className="text-xs text-[#DFBA73]/90 mt-1 font-semibold">
                   ≈ Rs. {Math.round(predictedValue).toLocaleString()} LKR
                 </p>
+                {prediction?.lowDataWarning && (
+                  <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-1.5 mt-2">
+                    Limited training data for {location}
+                    {prediction.districtSampleCount != null
+                      ? ` (${prediction.districtSampleCount} samples)`
+                      : ''}
+                    . Verify with local comparables.
+                  </p>
+                )}
               </>
             ) : (
               <div className="p-4 rounded-xl bg-white/[0.03] border border-white/[0.06] text-xs text-neutral-400">
-                Connecting to ML Service with authentic Sri Lankan transaction data...
+                Connecting to ML Service (Sri Lanka housing listings dataset)...
               </div>
             )}
           </div>
@@ -373,8 +405,9 @@ export function AiValuationSection() {
             <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
               <span className="text-neutral-400 text-[11px] block">Model Holdout R²</span>
               <span className="font-bold text-[#DFBA73] text-sm sm:text-base mt-0.5 block">
-                {prediction?.modelMetrics?.r2 != null
-                  ? Number(prediction.modelMetrics.r2).toFixed(4)
+                {typeof prediction?.modelMetrics?.r2 === 'number' &&
+                Number.isFinite(prediction.modelMetrics.r2)
+                  ? prediction.modelMetrics.r2.toFixed(4)
                   : 'See live metrics'}
               </span>
             </div>
