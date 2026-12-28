@@ -1,9 +1,25 @@
 import { GetServerSideProps } from 'next';
 import axios from 'axios';
 
-const SITE_URL = 'https://real-estate-iq-pi.vercel.app';
+const OBJECT_ID_PATTERN = /^[a-fA-F0-9]{24}$/;
 
-function generateSiteMap(propertyIds: string[]): string {
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function getSiteUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  const raw = configured || 'https://real-estate-iq-pi.vercel.app';
+  return raw.replace(/\/+$/, '');
+}
+
+function generateSiteMap(siteUrl: string, propertyIds: string[]): string {
+  const safeBase = escapeXml(siteUrl);
   const staticPages = [
     { url: '', priority: '1.0', changefreq: 'daily' },
     { url: '/properties', priority: '0.9', changefreq: 'daily' },
@@ -24,7 +40,7 @@ function generateSiteMap(propertyIds: string[]): string {
     .map(
       (page) => `
     <url>
-      <loc>${SITE_URL}${page.url}</loc>
+      <loc>${safeBase}${page.url}</loc>
       <lastmod>${currentDate}</lastmod>
       <changefreq>${page.changefreq}</changefreq>
       <priority>${page.priority}</priority>
@@ -35,7 +51,7 @@ function generateSiteMap(propertyIds: string[]): string {
     .map(
       (id) => `
     <url>
-      <loc>${SITE_URL}/properties/${id}</loc>
+      <loc>${safeBase}/properties/${escapeXml(id)}</loc>
       <lastmod>${currentDate}</lastmod>
       <changefreq>weekly</changefreq>
       <priority>0.8</priority>
@@ -46,33 +62,31 @@ function generateSiteMap(propertyIds: string[]): string {
 }
 
 export default function SiteMap() {
-  // getServerSideProps will handle the XML response
   return null;
 }
 
 export const getServerSideProps: GetServerSideProps = async ({ res }) => {
   let propertyIds: string[] = [];
+  const siteUrl = getSiteUrl();
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
 
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://realestateiq-1.onrender.com';
-
-  try {
-    const { data } = await axios.get(`${apiUrl}/api/properties?limit=200`, {
-      timeout: 4000,
-    });
-    if (data?.data?.properties && Array.isArray(data.data.properties)) {
-      propertyIds = data.data.properties.map((p: { _id: string }) => p._id);
+  if (apiUrl) {
+    try {
+      const { data } = await axios.get(`${apiUrl.replace(/\/+$/, '')}/api/properties?limit=200`, {
+        timeout: 4000,
+      });
+      if (Array.isArray(data?.data?.properties)) {
+        propertyIds = data.data.properties
+          .map((p: { _id?: unknown }) => (typeof p?._id === 'string' ? p._id : ''))
+          .filter((id: string) => OBJECT_ID_PATTERN.test(id));
+      }
+    } catch {
+      // Do not emit hardcoded or nonexistent property IDs when the API is unavailable.
+      propertyIds = [];
     }
-  } catch {
-    // If backend is sleeping or unreachable, use fallback IDs
-    propertyIds = [
-      '6aacabaca446f8a3c4152a8a',
-      '6aacabaca446f8a3c4152a8b',
-      '6aacabaca446f8a3c4152a8c',
-      '6aacabaca446f8a3c4152a8d',
-    ];
   }
 
-  const sitemap = generateSiteMap(propertyIds);
+  const sitemap = generateSiteMap(siteUrl, propertyIds);
 
   res.setHeader('Content-Type', 'text/xml');
   res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=7200');
