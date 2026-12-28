@@ -1,4 +1,5 @@
 import { Response, NextFunction } from 'express';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { OAuth2Client } from 'google-auth-library';
@@ -11,11 +12,31 @@ import { AuthRequest } from '../middleware/auth';
 import { logger } from '../utils/logger';
 
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
-const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+const MAX_OTP_ATTEMPTS = 5;
+
+export function hashOtp(email: string, otp: string): string {
+  const normalizedEmail = email.toLowerCase().trim();
+  return crypto.createHash('sha256').update(`${normalizedEmail}:${otp}`).digest('hex');
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 function generateToken(userId: string): string {
-  const secret = process.env.JWT_SECRET!;
-  return jwt.sign({ userId }, secret, { expiresIn: JWT_EXPIRES_IN } as jwt.SignOptions);
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error('JWT_SECRET is not configured.');
+  }
+  return jwt.sign({ userId }, secret, {
+    algorithm: 'HS256',
+    expiresIn: JWT_EXPIRES_IN,
+  } as jwt.SignOptions);
 }
 
 export const register = async (
@@ -25,8 +46,9 @@ export const register = async (
 ): Promise<void> => {
   try {
     const { name, email, password } = req.body;
+    const normalizedEmail = email.toLowerCase().trim();
 
-    const existing = await User.findOne({ email });
+    const existing = await User.findOne({ email: normalizedEmail });
     if (existing) {
       next(createError('An account with this email already exists.', 409, 'EMAIL_EXISTS'));
       return;
@@ -34,7 +56,7 @@ export const register = async (
 
     const passwordHash = await bcrypt.hash(password, 12);
 
-    const user = await User.create({ name, email, passwordHash, role: 'USER' });
+    const user = await User.create({ name, email: normalizedEmail, passwordHash, role: 'USER' });
 
     await audit({
       userId: user._id.toString(),
@@ -45,7 +67,7 @@ export const register = async (
     });
 
     const token = generateToken(user._id.toString());
-    logger.info(`New user registered: ${email}`);
+    logger.info(`New user registered: ${normalizedEmail}`);
 
     res.status(201).json({
       success: true,
@@ -71,8 +93,9 @@ export const login = async (
 ): Promise<void> => {
   try {
     const { email, password } = req.body;
+    const normalizedEmail = email.toLowerCase().trim();
 
-    const user = await User.findOne({ email }).select('+passwordHash');
+    const user = await User.findOne({ email: normalizedEmail }).select('+passwordHash');
     if (!user) {
       next(createError('Invalid email or password.', 401, 'INVALID_CREDENTIALS'));
       return;
@@ -162,17 +185,48 @@ export const googleAuth = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { credential, accessToken } = req.body;
-    if (!credential && !accessToken) {
+    const { credential, accessToken } = req.body ?? {};
+    const validCredential =
+      typeof credential === 'string' && credential.trim().length > 0 ? credential.trim() : undefined;
+    const validAccessToken =
+      typeof accessToken === 'string' && accessToken.trim().length > 0 ? accessToken.trim() : undefined;
+
+    if (!validCredential && !validAccessToken) {
       next(createError('Google credential or access token is required.', 400, 'MISSING_CREDENTIAL'));
       return;
     }
 
+    const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+    if (!clientId) {
+      next(createError('Google OAuth is not configured on this server.', 500, 'GOOGLE_NOT_CONFIGURED'));
+      return;
+    }
+
     let payload: any;
-    if (accessToken) {
+    if (validAccessToken) {
       try {
+        const tokenInfoRes = await fetch(
+          `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(validAccessToken)}`
+        );
+        if (!tokenInfoRes.ok) {
+          next(createError('Invalid or expired Google access token.', 401, 'INVALID_GOOGLE_TOKEN'));
+          return;
+        }
+        const tokenInfo = (await tokenInfoRes.json()) as Record<string, unknown>;
+        if (tokenInfo.aud !== clientId && tokenInfo.azp !== clientId) {
+          logger.warn('Google access token audience mismatch.');
+          next(
+            createError(
+              'Invalid Google access token audience.',
+              401,
+              'INVALID_GOOGLE_TOKEN'
+            )
+          );
+          return;
+        }
+
         const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-          headers: { Authorization: `Bearer ${accessToken}` },
+          headers: { Authorization: `Bearer ${validAccessToken}` },
         });
         if (!userInfoRes.ok) {
           next(createError('Failed to verify Google access token.', 401, 'INVALID_GOOGLE_TOKEN'));
@@ -180,46 +234,70 @@ export const googleAuth = async (
         }
         payload = await userInfoRes.json();
       } catch (err: any) {
-        logger.error(`Google userinfo fetch failed: ${err.message}`);
-        next(createError(`Google userinfo fetch failed: ${err.message}`, 401, 'INVALID_GOOGLE_TOKEN'));
-        return;
-      }
-    } else {
-      const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
-      if (!clientId) {
-        next(createError('Google OAuth is not configured on this server.', 500, 'GOOGLE_NOT_CONFIGURED'));
+        logger.error(`Google access token verification failed: ${err?.message}`);
+        next(createError('Failed to verify Google access token.', 401, 'INVALID_GOOGLE_TOKEN'));
         return;
       }
 
+      if (!payload || !payload.email) {
+        next(createError('Unable to extract user profile from Google token.', 400, 'INVALID_GOOGLE_PAYLOAD'));
+        return;
+      }
+
+      if (payload.email_verified !== true && payload.email_verified !== 'true') {
+        next(
+          createError(
+            'Your Google email address is not verified.',
+            401,
+            'UNVERIFIED_GOOGLE_EMAIL'
+          )
+        );
+        return;
+      }
+    } else {
       try {
         const client = new OAuth2Client(clientId);
         const ticket = await client.verifyIdToken({
-          idToken: credential,
+          idToken: validCredential!,
           audience: clientId,
         });
         payload = ticket.getPayload();
       } catch (verifyErr: any) {
-        logger.error(`Google token verification failed: ${verifyErr.message}`);
-        next(createError(`Invalid or expired Google token: ${verifyErr.message}`, 401, 'INVALID_GOOGLE_TOKEN'));
+        logger.error(`Google token verification failed: ${verifyErr?.message}`);
+        next(createError('Invalid or expired Google token.', 401, 'INVALID_GOOGLE_TOKEN'));
+        return;
+      }
+
+      if (!payload || !payload.email) {
+        next(createError('Unable to extract user profile from Google token.', 400, 'INVALID_GOOGLE_PAYLOAD'));
+        return;
+      }
+
+      if (payload.email_verified !== true) {
+        next(
+          createError(
+            'Your Google email address is not verified.',
+            401,
+            'UNVERIFIED_GOOGLE_EMAIL'
+          )
+        );
         return;
       }
     }
 
-    if (!payload || !payload.email) {
-      next(createError('Unable to extract user profile from Google token.', 400, 'INVALID_GOOGLE_PAYLOAD'));
-      return;
-    }
-
     const { sub: googleId, email, name, picture } = payload;
+    const normalizedEmail = String(email).toLowerCase().trim();
 
     // Find existing user by googleId or email
-    let user = await User.findOne({
-      $or: [{ googleId }, { email: email.toLowerCase() }],
-    });
+    const orConditions: Array<Record<string, unknown>> = [{ email: normalizedEmail }];
+    if (googleId) {
+      orConditions.unshift({ googleId });
+    }
+    let user = await User.findOne({ $or: orConditions });
 
     if (user) {
       let modified = false;
-      if (!user.googleId) {
+      if (!user.googleId && googleId) {
         user.googleId = googleId;
         modified = true;
       }
@@ -232,8 +310,8 @@ export const googleAuth = async (
       }
     } else {
       user = await User.create({
-        name: name || email.split('@')[0],
-        email: email.toLowerCase(),
+        name: name || normalizedEmail.split('@')[0],
+        email: normalizedEmail,
         googleId,
         avatar: picture || '',
         role: 'USER',
@@ -258,7 +336,7 @@ export const googleAuth = async (
     });
 
     const token = generateToken(user._id.toString());
-    logger.info(`User logged in via Google OAuth: ${email}`);
+    logger.info(`User logged in via Google OAuth: ${normalizedEmail}`);
 
     res.json({
       success: true,
@@ -295,14 +373,16 @@ export const sendRegistrationOtp = async (
     }
 
     // Generate cryptographically random 6-digit numeric OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = crypto.randomInt(100000, 1000000).toString();
+    const otpHash = hashOtp(normalizedEmail, otp);
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
-    // Delete any old OTPs for this email and save new one
+    // Delete any old OTPs for this email and save new hashed one
     await Otp.deleteMany({ email: normalizedEmail });
     await Otp.create({
       email: normalizedEmail,
-      otp,
+      otp: otpHash,
+      attempts: 0,
       expiresAt,
     });
 
@@ -361,7 +441,22 @@ export const verifyOtpAndRegister = async (
       return;
     }
 
-    if (otpRecord.otp !== otp.trim()) {
+    if ((otpRecord.attempts ?? 0) >= MAX_OTP_ATTEMPTS) {
+      await Otp.deleteOne({ _id: otpRecord._id });
+      next(
+        createError(
+          'Too many invalid verification attempts. Please request a new code.',
+          429,
+          'OTP_MAX_ATTEMPTS'
+        )
+      );
+      return;
+    }
+
+    const submittedOtp = typeof otp === 'string' ? otp.trim() : '';
+    const computedHash = hashOtp(normalizedEmail, submittedOtp);
+    if (!timingSafeEqualStr(otpRecord.otp, computedHash)) {
+      await Otp.updateOne({ _id: otpRecord._id }, { $inc: { attempts: 1 } });
       next(
         createError(
           'Invalid verification code. Please check your email and try again.',
@@ -372,8 +467,18 @@ export const verifyOtpAndRegister = async (
       return;
     }
 
-    // Delete used OTP
-    await Otp.deleteOne({ _id: otpRecord._id });
+    // Atomically delete used OTP to prevent concurrent double-registration race
+    const deletedOtp = await Otp.findOneAndDelete({ _id: otpRecord._id });
+    if (!deletedOtp) {
+      next(
+        createError(
+          'Verification code has already been used or expired. Please request a new code.',
+          400,
+          'OTP_EXPIRED'
+        )
+      );
+      return;
+    }
 
     // Hash password & create user
     const passwordHash = await bcrypt.hash(password, 12);

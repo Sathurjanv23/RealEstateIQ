@@ -16,6 +16,33 @@ const router = Router();
 
 router.post(
   '/google',
+  [
+    body('credential')
+      .optional()
+      .isString()
+      .withMessage('Google credential must be a string.')
+      .trim()
+      .notEmpty()
+      .withMessage('Google credential cannot be empty.'),
+    body('accessToken')
+      .optional()
+      .isString()
+      .withMessage('Google access token must be a string.')
+      .trim()
+      .notEmpty()
+      .withMessage('Google access token cannot be empty.'),
+    body().custom((_, { req }) => {
+      const hasCredential =
+        typeof req.body?.credential === 'string' && req.body.credential.trim().length > 0;
+      const hasAccessToken =
+        typeof req.body?.accessToken === 'string' && req.body.accessToken.trim().length > 0;
+      if (!hasCredential && !hasAccessToken) {
+        throw new Error('Google credential or access token is required.');
+      }
+      return true;
+    }),
+  ],
+  validate,
   googleAuth
 );
 
