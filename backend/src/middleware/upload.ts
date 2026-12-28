@@ -1,14 +1,49 @@
+import crypto from 'crypto';
 import multer from 'multer';
 import { v2 as cloudinary } from 'cloudinary';
-import { CloudinaryStorage } from 'multer-storage-cloudinary';
 import path from 'path';
 import fs from 'fs';
+import { createError } from './errorHandler';
 import { logger } from '../utils/logger';
 
 const CLOUDINARY_CONFIGURED =
   !!(process.env.CLOUDINARY_CLOUD_NAME &&
     process.env.CLOUDINARY_API_KEY &&
     process.env.CLOUDINARY_API_SECRET);
+
+export const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]);
+
+export const MIME_TO_EXTENSION: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+};
+
+export const ALLOWED_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+
+export function isAllowedImageUpload(mimetype: string, originalname: string): boolean {
+  const normalizedMime = mimetype.toLowerCase().trim();
+  const ext = path.extname(originalname).toLowerCase();
+  if (!ALLOWED_IMAGE_MIME_TYPES.has(normalizedMime)) {
+    return false;
+  }
+  if (!ALLOWED_IMAGE_EXTENSIONS.has(ext)) {
+    return false;
+  }
+  if (normalizedMime === 'image/png' && ext !== '.png') return false;
+  if (normalizedMime === 'image/webp' && ext !== '.webp') return false;
+  if (normalizedMime === 'image/jpeg' && ext !== '.jpg' && ext !== '.jpeg') return false;
+  return true;
+}
+
+export function generateSafeUploadFilename(mimetype: string): string {
+  const ext = MIME_TO_EXTENSION[mimetype.toLowerCase().trim()] || '.jpg';
+  return `property-${Date.now()}-${crypto.randomUUID()}${ext}`;
+}
 
 if (CLOUDINARY_CONFIGURED) {
   cloudinary.config({
@@ -17,20 +52,10 @@ if (CLOUDINARY_CONFIGURED) {
     api_secret: process.env.CLOUDINARY_API_SECRET!,
     secure: true,
   });
-  logger.info('Upload: Cloudinary storage configured.');
+  logger.info('Upload: Cloudinary v2 storage configured.');
 } else {
   logger.warn('Upload: Cloudinary env vars not set — falling back to local disk storage.');
 }
-
-// ── Cloudinary storage (production) ──────────────────────────────────────────
-const cloudinaryStorage = new CloudinaryStorage({
-  cloudinary,
-  params: {
-    folder: 'realestate-iq/properties',
-    allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
-    transformation: [{ quality: 'auto:best', fetch_format: 'auto' }],
-  } as any,
-});
 
 // ── Local disk storage (fallback for development) ────────────────────────────
 const uploadDir = path.join(__dirname, '../../uploads');
@@ -43,35 +68,63 @@ const diskStorage = multer.diskStorage({
     cb(null, uploadDir);
   },
   filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    cb(null, `property-${uniqueSuffix}${ext}`);
+    cb(null, generateSafeUploadFilename(file.mimetype));
   },
 });
 
 const fileFilter = (
-  _req: any,
+  _req: unknown,
   file: Express.Multer.File,
   cb: multer.FileFilterCallback
 ) => {
-  const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
-  if (allowed.includes(file.mimetype)) {
+  if (isAllowedImageUpload(file.mimetype, file.originalname)) {
     cb(null, true);
   } else {
-    cb(new Error('Only JPEG, PNG, and WebP image files are allowed.'));
+    cb(
+      createError(
+        'Only valid JPEG, PNG, and WebP image files with matching extensions are allowed.',
+        400,
+        'INVALID_FILE_TYPE'
+      ) as unknown as Error
+    );
   }
 };
 
 /**
  * upload middleware:
- *  - Uses Cloudinary in production (when CLOUDINARY_* env vars are set)
+ *  - Uses memoryStorage in production (streamed directly to Cloudinary v2)
  *  - Falls back to local disk storage in development
  */
 export const upload = multer({
-  storage: CLOUDINARY_CONFIGURED ? cloudinaryStorage : diskStorage,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
+  storage: CLOUDINARY_CONFIGURED ? multer.memoryStorage() : diskStorage,
+  limits: { fileSize: 5 * 1024 * 1024, files: 8 }, // 5 MB max, 8 files max
   fileFilter,
 });
+
+/** Stream an uploaded file buffer to Cloudinary v2 and return its secure URL. */
+export async function uploadToCloudinary(file: Express.Multer.File): Promise<string> {
+  if (!file.buffer) {
+    throw createError('Missing image buffer for cloud upload.', 400, 'FILE_MISSING');
+  }
+
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: 'realestate-iq/properties',
+        resource_type: 'image',
+        transformation: [{ quality: 'auto:best', fetch_format: 'auto' }],
+      },
+      (error, result) => {
+        if (error || !result?.secure_url) {
+          reject(error || new Error('Cloudinary upload returned no URL.'));
+          return;
+        }
+        resolve(result.secure_url);
+      }
+    );
+    stream.end(file.buffer);
+  });
+}
 
 /** True when Cloudinary is the active storage provider */
 export const isCloudinaryActive = CLOUDINARY_CONFIGURED;

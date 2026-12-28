@@ -123,7 +123,7 @@ export const createCheckout = async (
       propertyId: propertyId || undefined,
       orderId,
       amount: pkg.price,
-      currency: pkg.currency,
+      currency: pkg.currency as 'LKR' | 'USD',
       packageType: pkg.id as PackageType,
       status: 'pending',
       paymentMethod: 'PAYHERE',

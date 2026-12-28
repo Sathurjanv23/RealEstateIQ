@@ -16,12 +16,12 @@ interface AuditOptions {
 export async function audit(options: AuditOptions): Promise<void> {
   try {
     await AuditLog.create({
-      userId: options.userId || null,
+      userId: options.userId || undefined,
       action: options.action,
       resource: options.resource,
       resourceId: options.resourceId,
       metadata: options.metadata,
-      ipAddress: options.ipAddress,
+      ipAddress: Array.isArray(options.ipAddress) ? options.ipAddress[0] : options.ipAddress,
     });
   } catch (err) {
     logger.error('Failed to write audit log:', err);

@@ -6,7 +6,7 @@ import { audit } from '../utils/auditLogger';
 import { createError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { mapToMlHub } from '../utils/sriLankaLocations';
-import { isCloudinaryActive } from '../middleware/upload';
+import { isCloudinaryActive, uploadToCloudinary } from '../middleware/upload';
 
 // ── List / Search / Filter ─────────────────────────────────────────────────
 export const getProperties = async (
@@ -269,7 +269,7 @@ export const saveProperty = async (
     }
 
     try {
-      await SavedProperty.create({ userId, propertyId });
+      await SavedProperty.create({ userId, propertyId: String(propertyId) });
     } catch (err: unknown) {
       const mongoErr = err as { code?: number };
       if (mongoErr.code === 11000) {
@@ -389,10 +389,10 @@ export const uploadPropertyImage = async (
       return;
     }
 
-    // Cloudinary returns `path` (public URL); disk storage returns `filename`.
-    const imageUrl: string =
-      (req.file as any).path ||          // Cloudinary URL
-      `/uploads/${req.file.filename}`;    // local fallback
+    // Upload buffer via Cloudinary v2 stream when active; otherwise serve local disk path.
+    const imageUrl: string = isCloudinaryActive
+      ? await uploadToCloudinary(req.file)
+      : `/uploads/${req.file.filename}`;
 
     res.status(201).json({
       success: true,
@@ -421,16 +421,19 @@ export const uploadMultiplePropertyImages = async (
       return;
     }
 
-    const uploaded = files.map((file) => {
-      const imageUrl: string =
-        (file as any).path || `/uploads/${file.filename}`;
-      return {
-        url: imageUrl,
-        filename: file.filename || imageUrl.split('/').pop(),
-        size: file.size,
-        mimetype: file.mimetype,
-      };
-    });
+    const uploaded = await Promise.all(
+      files.map(async (file) => {
+        const imageUrl: string = isCloudinaryActive
+          ? await uploadToCloudinary(file)
+          : `/uploads/${file.filename}`;
+        return {
+          url: imageUrl,
+          filename: file.filename || imageUrl.split('/').pop(),
+          size: file.size,
+          mimetype: file.mimetype,
+        };
+      })
+    );
 
     res.status(201).json({
       success: true,
