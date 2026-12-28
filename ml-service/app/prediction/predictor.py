@@ -1,24 +1,30 @@
 """
 RealEstateIQ ML Predictor
 
-Loads the saved sklearn Pipeline (preprocessing + model) and provides
-a clean predict() interface used by the FastAPI service.
+Loads the saved leak-free sklearn Pipeline (DistrictRateEncoder + ColumnTransformer + model)
+and provides a clean predict() interface used by the FastAPI service.
 """
 
 import json
+import logging
 import os
-from typing import Optional
+from typing import Optional, Tuple
 
 import joblib
 import numpy as np
 import pandas as pd
 
+logger = logging.getLogger(__name__)
+
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MODELS_DIR = os.path.join(BASE_DIR, "models")
 METADATA_PATH = os.path.join(MODELS_DIR, "model_metadata.json")
 
+RAW_NUMERIC_FEATURES = ["area", "bedrooms", "bathrooms", "house_age", "parking"]
 NUMERIC_FEATURES = ["area", "bedrooms", "bathrooms", "house_age", "parking", "district_rate"]
 CATEGORICAL_FEATURES = ["location"]
+LOW_DATA_THRESHOLD = 10
+MIN_PRICE_LKR = 1_000_000.0
 
 
 class ModelNotFoundError(Exception):
@@ -37,10 +43,17 @@ class Predictor:
         self.pipeline = None
         self.metadata = None
         self.model_version = "unknown"
+        self.algorithm = "unknown"
+        self.metrics = {}
+        self.dataset_version = "unknown"
         self.feature_importance = {}
+        self.district_rates = {}
+        self.district_sample_counts = {}
+        self.interval_calibration = None
         self.explainer = None
+        self.district_encoder = None
         self.preprocessor = None
-        self.base_lkr_value = 24929330.0
+        self.base_lkr_value = 0.0
         self._load()
 
     @classmethod
@@ -63,7 +76,7 @@ class Predictor:
                 "Run training/train_pipeline.py first."
             )
 
-        with open(METADATA_PATH, "r") as f:
+        with open(METADATA_PATH, "r", encoding="utf-8") as f:
             self.metadata = json.load(f)
 
         selected = self.metadata["selected_model"]
@@ -80,25 +93,65 @@ class Predictor:
         self.model_version = selected["version"]
         self.feature_importance = selected.get("feature_importance", {})
         self.district_rates = selected.get("district_rates", {})
+        self.district_sample_counts = selected.get("district_sample_counts", {})
+        self.interval_calibration = selected.get("interval_calibration")
         self.algorithm = selected["algorithm"]
         self.metrics = selected["metrics"]
         self.dataset_version = selected["dataset_version"]
+        self.base_lkr_value = float(selected.get("baseline_lkr_value", 0.0))
 
-        # Initialize SHAP TreeExplainer once for sub-millisecond Explainable AI
+        # Initialize SHAP TreeExplainer once for fast Explainable AI
         self.explainer = None
+        self.district_encoder = None
         self.preprocessor = None
-        self.base_lkr_value = 24929330.0
         try:
-            import shap
-            if hasattr(self.pipeline, "regressor_") and hasattr(self.pipeline.regressor_, "named_steps"):
-                model_step = self.pipeline.regressor_.named_steps.get("model")
-                self.preprocessor = self.pipeline.regressor_.named_steps.get("preprocessor")
+            if hasattr(self.pipeline, "regressor_") and hasattr(
+                self.pipeline.regressor_, "named_steps"
+            ):
+                named_steps = self.pipeline.regressor_.named_steps
+                self.district_encoder = named_steps.get("district_encoder")
+                self.preprocessor = named_steps.get("preprocessor")
+                model_step = named_steps.get("model")
+
+                if (
+                    self.district_encoder is not None
+                    and not self.district_sample_counts
+                    and hasattr(self.district_encoder, "district_counts_")
+                ):
+                    self.district_sample_counts = dict(self.district_encoder.district_counts_)
+
                 if model_step is not None:
+                    import shap
+
                     self.explainer = shap.TreeExplainer(model_step)
                     base_log = float(np.atleast_1d(self.explainer.expected_value)[0])
                     self.base_lkr_value = float(np.expm1(base_log))
-        except Exception:
+        except Exception as exc:
+            logger.warning("SHAP TreeExplainer initialization failed: %s", exc)
             self.explainer = None
+
+    def _compute_prediction_interval(self, predicted_price: float) -> Optional[dict]:
+        """Compute calibrated empirical prediction interval from OOF log-residual quantiles."""
+        if not self.interval_calibration:
+            return None
+
+        q_low_log = self.interval_calibration.get("q_low_log")
+        q_high_log = self.interval_calibration.get("q_high_log")
+        if q_low_log is None or q_high_log is None:
+            return None
+
+        pred_log = float(np.log1p(max(predicted_price, 1.0)))
+        low = max(MIN_PRICE_LKR, float(np.expm1(pred_log + float(q_low_log))))
+        high = max(predicted_price, float(np.expm1(pred_log + float(q_high_log))))
+        low = min(low, predicted_price)
+
+        return {
+            "low": round(low, 2),
+            "high": round(high, 2),
+            "level": float(self.interval_calibration.get("level", 0.80)),
+            "method": str(self.interval_calibration.get("method", "residual_quantile_log")),
+            "empirical_coverage": self.interval_calibration.get("empirical_coverage_test"),
+        }
 
     def _generate_factor_explanation(
         self,
@@ -159,24 +212,24 @@ class Predictor:
         location: str,
         house_age: int,
         parking: int,
-    ) -> Optional[dict]:
+    ) -> Tuple[Optional[dict], str]:
         """
-        Compute fast, mathematically exact SHAP Waterfall Attribution in LKR.
-        Guarantees: base_value_lkr + sum(factors.impact_lkr) == final_predicted_price_lkr.
+        Compute real SHAP TreeExplainer waterfall attribution.
+
+        Returns `(None, "unavailable")` honestly whenever the TreeExplainer is
+        unavailable or fails — never disguises heuristic weights as SHAP.
         """
         if self.explainer is None or self.preprocessor is None:
-            return self._compute_fallback_breakdown(
-                predicted_price=predicted_price,
-                area=area,
-                bedrooms=bedrooms,
-                bathrooms=bathrooms,
-                location=location,
-                house_age=house_age,
-                parking=parking,
-            )
+            return None, "unavailable"
 
+        method = "shap_tree_explainer_log_allocated"
         try:
-            X_trans = self.preprocessor.transform(input_df)
+            X_for_preproc = (
+                self.district_encoder.transform(input_df)
+                if self.district_encoder is not None
+                else input_df
+            )
+            X_trans = self.preprocessor.transform(X_for_preproc)
             shap_row = np.atleast_2d(self.explainer.shap_values(X_trans))[0]
             feature_names = list(self.preprocessor.get_feature_names_out())
             feature_shaps = dict(zip(feature_names, shap_row))
@@ -194,10 +247,26 @@ class Predictor:
             group_shaps = {
                 "location": (loc_shap, "Location & District Premium", f"{location}"),
                 "area": (area_shap, "Living Area Floor Space", f"{area:,.0f} sqft"),
-                "bathrooms": (bath_shap, "Bathrooms & Ensuite Layout", f"{bathrooms} bath{'s' if bathrooms > 1 else ''}"),
-                "bedrooms": (bed_shap, "Bedrooms & Accommodation", f"{bedrooms} bed{'s' if bedrooms > 1 else ''}"),
-                "house_age": (age_shap, "Property Age & Lifecycle", f"{house_age} year{'s' if house_age != 1 else ''}"),
-                "parking": (park_shap, "Secured Parking Capacity", f"{parking} slot{'s' if parking != 1 else ''}"),
+                "bathrooms": (
+                    bath_shap,
+                    "Bathrooms & Ensuite Layout",
+                    f"{bathrooms} bath{'s' if bathrooms > 1 else ''}",
+                ),
+                "bedrooms": (
+                    bed_shap,
+                    "Bedrooms & Accommodation",
+                    f"{bedrooms} bed{'s' if bedrooms > 1 else ''}",
+                ),
+                "house_age": (
+                    age_shap,
+                    "Property Age & Lifecycle",
+                    f"{house_age} year{'s' if house_age != 1 else ''}",
+                ),
+                "parking": (
+                    park_shap,
+                    "Secured Parking Capacity",
+                    f"{parking} slot{'s' if parking != 1 else ''}",
+                ),
             }
 
             tot_shap = sum(v[0] for v in group_shaps.values())
@@ -259,100 +328,30 @@ class Predictor:
                 )
 
             summary = (
-                f"Starting from Sri Lanka's national baseline benchmark of Rs. {base_lkr:,.0f}, "
-                + (", ".join(summary_parts) if summary_parts else "property matches benchmark baseline indicators.")
-                + f". Net market valuation adjustment: {('+' if delta_lkr >= 0 else '')}Rs. {delta_lkr:,.0f}."
+                f"Starting from Sri Lanka's model baseline benchmark of Rs. {base_lkr:,.0f}, "
+                + (
+                    ", ".join(summary_parts)
+                    if summary_parts
+                    else "property matches benchmark baseline indicators."
+                )
+                + f". Net market valuation adjustment: {('+' if delta_lkr >= 0 else '')}Rs. {delta_lkr:,.0f}. "
+                "Note: rupee allocations are proportional projections of log-scale SHAP values onto the LKR prediction delta."
             )
 
-            return {
-                "base_value_lkr": base_lkr,
-                "final_predicted_price_lkr": final_lkr,
-                "net_impact_lkr": delta_lkr,
-                "factors": factors,
-                "summary": summary,
-            }
-        except Exception:
-            return self._compute_fallback_breakdown(
-                predicted_price=predicted_price,
-                area=area,
-                bedrooms=bedrooms,
-                bathrooms=bathrooms,
-                location=location,
-                house_age=house_age,
-                parking=parking,
+            return (
+                {
+                    "base_value_lkr": base_lkr,
+                    "final_predicted_price_lkr": final_lkr,
+                    "net_impact_lkr": delta_lkr,
+                    "factors": factors,
+                    "summary": summary,
+                    "explanation_method": method,
+                },
+                method,
             )
-
-    def _compute_fallback_breakdown(
-        self,
-        predicted_price: float,
-        area: float,
-        bedrooms: int,
-        bathrooms: int,
-        location: str,
-        house_age: int,
-        parking: int,
-    ) -> dict:
-        base_lkr = round(self.base_lkr_value, 2)
-        final_lkr = round(predicted_price, 2)
-        delta_lkr = round(final_lkr - base_lkr, 2)
-
-        loc_rate = float(self.district_rates.get(str(location), self.district_rates.get("national_avg", 10000.0)))
-        avg_rate = float(self.district_rates.get("national_avg", 10000.0))
-        loc_w = (loc_rate - avg_rate) / (avg_rate or 1.0)
-        area_w = (area - 2000.0) / 2000.0
-        bath_w = (bathrooms - 2) * 0.25
-        bed_w = (bedrooms - 3) * 0.15
-        age_w = -(house_age - 5) * 0.05
-        park_w = (parking - 1) * 0.10
-
-        weights = [
-            ("location", "Location & District Premium", str(location), loc_w),
-            ("area", "Living Area Floor Space", f"{area:,.0f} sqft", area_w),
-            ("bathrooms", "Bathrooms & Ensuite Layout", f"{bathrooms} bath{'s' if bathrooms > 1 else ''}", bath_w),
-            ("bedrooms", "Bedrooms & Accommodation", f"{bedrooms} bed{'s' if bedrooms > 1 else ''}", bed_w),
-            ("house_age", "Property Age & Lifecycle", f"{house_age} year{'s' if house_age != 1 else ''}", age_w),
-            ("parking", "Secured Parking Capacity", f"{parking} slot{'s' if parking != 1 else ''}", park_w),
-        ]
-
-        abs_sum = sum(abs(w[3]) for w in weights) or 1.0
-        factors = []
-        allocated = 0.0
-
-        for i, (fid, fname, fval, fw) in enumerate(weights):
-            if i == len(weights) - 1:
-                imp = round(delta_lkr - allocated, 2)
-            else:
-                imp = round(delta_lkr * (abs(fw) / abs_sum if (delta_lkr >= 0 and fw >= 0) or (delta_lkr < 0 and fw < 0) else -abs(fw) / abs_sum), 2)
-                allocated += imp
-
-            pct = round((abs(fw) / abs_sum) * 100.0, 1)
-            direction = "positive" if imp >= 0 else "negative"
-            exp = self._generate_factor_explanation(fid, imp, location, area, bedrooms, bathrooms, house_age, parking)
-
-            factors.append({
-                "id": fid,
-                "feature": fname,
-                "user_value": fval,
-                "impact_lkr": imp,
-                "shap_value": round(float(fw), 4),
-                "impact_percentage": pct,
-                "direction": direction,
-                "explanation": exp,
-            })
-
-        factors.sort(key=lambda x: abs(x["impact_lkr"]), reverse=True)
-        summary = (
-            f"Starting from Sri Lanka's national baseline benchmark of Rs. {base_lkr:,.0f}, "
-            f"valuation adjusted by {('+' if delta_lkr >= 0 else '')}Rs. {delta_lkr:,.0f}."
-        )
-
-        return {
-            "base_value_lkr": base_lkr,
-            "final_predicted_price_lkr": final_lkr,
-            "net_impact_lkr": delta_lkr,
-            "factors": factors,
-            "summary": summary,
-        }
+        except Exception as exc:
+            logger.warning("SHAP computation failed: %s", exc)
+            return None, "unavailable"
 
     def predict(
         self,
@@ -363,51 +362,58 @@ class Predictor:
         house_age: int,
         parking: int,
     ) -> dict:
-        """
-        Run prediction through the saved preprocessing + model pipeline.
-
-        Args:
-            area: Area in square feet
-            bedrooms: Number of bedrooms
-            bathrooms: Number of bathrooms
-            location: One of 23 Sri Lanka districts
-            house_age: Age of the house in years
-            parking: Number of parking spaces
-
-        Returns:
-            dict with predicted_price, price_per_sqft, model_version, feature_importance, shap_breakdown
-        """
+        """Run prediction through the saved leak-free preprocessing + model pipeline."""
         if self.pipeline is None:
             raise ModelNotFoundError("Pipeline not loaded.")
 
-        # Benchmark rate for district (or national average if unknown)
-        norm_location = "Gampaha" if location == "Negombo" else ("Mullativu" if location == "Mullaitivu" else location)
-        d_rate = float(
-            self.district_rates.get(
-                str(norm_location),
-                self.district_rates.get("national_avg", 10000.0)
-            )
+        norm_location = (
+            "Gampaha"
+            if location == "Negombo"
+            else ("Mullativu" if location == "Mullaitivu" else location)
         )
 
-        # Build input DataFrame matching training feature order
-        input_df = pd.DataFrame(
-            {
-                "area": [float(area)],
-                "bedrooms": [int(bedrooms)],
-                "bathrooms": [int(bathrooms)],
-                "house_age": [int(house_age)],
-                "parking": [int(parking)],
-                "district_rate": [d_rate],
-                "location": [str(norm_location)],
-            }
-        )[NUMERIC_FEATURES + CATEGORICAL_FEATURES]
+        # Build raw input DataFrame; leak-free DistrictRateEncoder inside pipeline computes district_rate
+        if self.district_encoder is not None:
+            input_df = pd.DataFrame(
+                {
+                    "area": [float(area)],
+                    "bedrooms": [int(bedrooms)],
+                    "bathrooms": [int(bathrooms)],
+                    "house_age": [int(house_age)],
+                    "parking": [int(parking)],
+                    "location": [str(norm_location)],
+                }
+            )[RAW_NUMERIC_FEATURES + CATEGORICAL_FEATURES]
+        else:
+            # Compatibility fallback only if loading an older v1 pipeline without DistrictRateEncoder
+            d_rate = float(
+                self.district_rates.get(
+                    str(norm_location),
+                    self.district_rates.get("national_avg", 10000.0),
+                )
+            )
+            input_df = pd.DataFrame(
+                {
+                    "area": [float(area)],
+                    "bedrooms": [int(bedrooms)],
+                    "bathrooms": [int(bathrooms)],
+                    "house_age": [int(house_age)],
+                    "parking": [int(parking)],
+                    "district_rate": [d_rate],
+                    "location": [str(norm_location)],
+                }
+            )[NUMERIC_FEATURES + CATEGORICAL_FEATURES]
 
         predicted_price = float(self.pipeline.predict(input_df)[0])
-        # Safeguard lower bound (minimum realistic home in SL)
-        predicted_price = max(1000000.0, predicted_price)
+        predicted_price = max(MIN_PRICE_LKR, predicted_price)
         price_per_sqft = round(predicted_price / area, 2) if area > 0 else None
 
-        shap_breakdown = self._compute_shap_breakdown(
+        district_sample_count = int(self.district_sample_counts.get(str(norm_location), 0))
+        low_data_warning = district_sample_count < LOW_DATA_THRESHOLD
+
+        prediction_interval = self._compute_prediction_interval(predicted_price)
+
+        shap_breakdown, explanation_method = self._compute_shap_breakdown(
             input_df=input_df,
             predicted_price=predicted_price,
             area=area,
@@ -426,10 +432,15 @@ class Predictor:
             "dataset_version": self.dataset_version,
             "feature_importance": self.feature_importance,
             "shap_breakdown": shap_breakdown,
+            "explanation_method": explanation_method,
+            "prediction_interval": prediction_interval,
+            "district_sample_count": district_sample_count,
+            "low_data_warning": low_data_warning,
         }
 
     def get_model_info(self) -> dict:
-        """Return model metadata for health/info endpoints."""
+        """Return honest model metadata for health/info endpoints."""
+        selected = self.metadata.get("selected_model", {}) if self.metadata else {}
         return {
             "model_version": self.model_version,
             "algorithm": self.algorithm,
@@ -437,4 +448,17 @@ class Predictor:
             "dataset_version": self.dataset_version,
             "feature_importance": self.feature_importance,
             "status": "loaded",
+            "cv_r2_mean": selected.get("cv_r2_mean"),
+            "cv_r2_std": selected.get("cv_r2_std"),
+            "cv_log_r2_mean": selected.get("cv_log_r2_mean"),
+            "cv_mae_mean": selected.get("cv_mae_mean"),
+            "district_metrics": selected.get("district_metrics"),
+            "district_coverage": selected.get("district_coverage"),
+            "interval_calibration": selected.get("interval_calibration"),
+            "dataset_sha256": selected.get("dataset_sha256"),
+            "raw_row_count": selected.get("raw_row_count"),
+            "duplicates_removed": selected.get("duplicates_removed"),
+            "cleaned_row_count": selected.get("cleaned_row_count"),
+            "train_size": selected.get("train_size"),
+            "test_size": selected.get("test_size"),
         }

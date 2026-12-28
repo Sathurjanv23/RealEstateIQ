@@ -2,7 +2,7 @@
 Pydantic schemas for the RealEstateIQ ML service.
 """
 
-from typing import Dict, Optional
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field, field_validator
 
 VALID_LOCATIONS = {
@@ -69,7 +69,7 @@ class WaterfallFactor(BaseModel):
     feature: str = Field(..., description="Human-readable feature name")
     user_value: str = Field(..., description="Formatted user input value")
     impact_lkr: float = Field(..., description="Marginal price impact in LKR (+ or -)")
-    shap_value: float = Field(..., description="Raw SHAP log-odds value")
+    shap_value: float = Field(..., description="Raw SHAP log-scale value")
     impact_percentage: float = Field(..., description="Relative attribution percentage")
     direction: str = Field(..., description="'positive' or 'negative'")
     explanation: str = Field(..., description="Domain surveyor rationale for this factor")
@@ -81,10 +81,25 @@ class ShapBreakdown(BaseModel):
     base_value_lkr: float = Field(..., description="National baseline property value in LKR")
     final_predicted_price_lkr: float = Field(..., description="Final estimated market price in LKR")
     net_impact_lkr: float = Field(..., description="Net deviation from baseline in LKR")
-    factors: list[WaterfallFactor] = Field(
+    factors: List[WaterfallFactor] = Field(
         default_factory=list, description="Ordered waterfall factors contributing to valuation"
     )
     summary: str = Field(..., description="Plain-language valuation driver summary")
+    explanation_method: Optional[str] = Field(
+        default=None, description="Attribution method used to generate this breakdown"
+    )
+
+
+class PredictionInterval(BaseModel):
+    """Calibrated empirical prediction interval in LKR."""
+
+    low: float = Field(..., description="Lower bound of prediction interval (LKR)")
+    high: float = Field(..., description="Upper bound of prediction interval (LKR)")
+    level: float = Field(..., description="Nominal coverage level (e.g., 0.80 or 0.90)")
+    method: str = Field(..., description="Interval calibration method")
+    empirical_coverage: Optional[float] = Field(
+        default=None, description="Measured empirical coverage on held-out test set"
+    )
 
 
 class PredictResponse(BaseModel):
@@ -101,7 +116,23 @@ class PredictResponse(BaseModel):
         default_factory=dict, description="Feature importance scores from the model"
     )
     shap_breakdown: Optional[ShapBreakdown] = Field(
-        None, description="Explainable AI SHAP Waterfall Breakdown"
+        None, description="Explainable AI SHAP Waterfall Breakdown (None if unavailable)"
+    )
+    explanation_method: str = Field(
+        default="unavailable",
+        description="Method used for feature attribution ('shap_tree_explainer_log_allocated' or 'unavailable')",
+    )
+    prediction_interval: Optional[PredictionInterval] = Field(
+        default=None,
+        description="Calibrated empirical prediction interval based on out-of-fold log residuals",
+    )
+    district_sample_count: Optional[int] = Field(
+        default=None,
+        description="Number of cleaned training rows available for this district",
+    )
+    low_data_warning: bool = Field(
+        default=False,
+        description="True when district has fewer than 10 training rows or is unseen",
     )
     disclaimer: str = Field(
         default=(
@@ -129,3 +160,16 @@ class ModelInfoResponse(BaseModel):
     dataset_version: str
     feature_importance: Dict[str, float]
     status: str
+    cv_r2_mean: Optional[float] = None
+    cv_r2_std: Optional[float] = None
+    cv_log_r2_mean: Optional[float] = None
+    cv_mae_mean: Optional[float] = None
+    district_metrics: Optional[Dict[str, Dict[str, Optional[float]]]] = None
+    district_coverage: Optional[Dict[str, List[str]]] = None
+    interval_calibration: Optional[Dict[str, Any]] = None
+    dataset_sha256: Optional[str] = None
+    raw_row_count: Optional[int] = None
+    duplicates_removed: Optional[int] = None
+    cleaned_row_count: Optional[int] = None
+    train_size: Optional[int] = None
+    test_size: Optional[int] = None
