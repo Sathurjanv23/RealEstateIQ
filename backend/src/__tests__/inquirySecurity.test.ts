@@ -22,7 +22,7 @@ jest.mock('../models/Inquiry', () => {
 
 jest.mock('../models/Property', () => ({
   Property: {
-    findById: jest.fn(),
+    findOne: jest.fn(),
   },
 }));
 
@@ -82,9 +82,9 @@ function setupFindMock(rows: unknown[]) {
 function setupPropertyFindByIdMock(result: unknown) {
   const leanMock = jest.fn().mockResolvedValue(result);
   const selectMock = jest.fn().mockReturnValue({ lean: leanMock });
-  mockedProperty.findById.mockReturnValue({
+  mockedProperty.findOne.mockReturnValue({
     select: selectMock,
-  } as unknown as ReturnType<typeof Property.findById>);
+  } as unknown as ReturnType<typeof Property.findOne>);
 }
 
 describe('Inquiry Security & Validation (offline unit tests)', () => {
@@ -103,7 +103,11 @@ describe('Inquiry Security & Validation (offline unit tests)', () => {
       } as unknown as ReturnType<typeof User.findById>;
     });
 
-    setupPropertyFindByIdMock(null);
+    setupPropertyFindByIdMock({
+      createdBy: OWNER_ID,
+      title: 'Luxury Villa in Galle',
+      location: 'Galle',
+    });
     mockedEmailService.sendInquiryNotification.mockResolvedValue(true);
   });
 
@@ -216,8 +220,12 @@ describe('Inquiry Security & Validation (offline unit tests)', () => {
   });
 
   describe('Public POST /api/inquiries & input validation (400)', () => {
-    it('allows valid public submission and records propertyOwnerId when property exists', async () => {
-      setupPropertyFindByIdMock({ createdBy: OWNER_ID });
+    it('allows valid public submission, derives metadata from DB, and hides propertyOwnerId from response', async () => {
+      setupPropertyFindByIdMock({
+        createdBy: OWNER_ID,
+        title: 'Luxury Villa in Galle',
+        location: 'Galle',
+      });
       mockedInquiry.create.mockResolvedValue({
         ...sampleInquiry,
         propertyOwnerId: OWNER_ID,
@@ -225,8 +233,8 @@ describe('Inquiry Security & Validation (offline unit tests)', () => {
 
       const res = await request(app).post('/api/inquiries').send({
         propertyId: PROPERTY_ID,
-        propertyName: 'Luxury Villa in Galle',
-        propertyLocation: 'Galle',
+        propertyName: 'Spoofed Title',
+        propertyLocation: 'Spoofed Location',
         name: 'Jane Doe',
         phone: '+94 77 123 4567',
         email: '  Jane@Example.com  ',
@@ -236,10 +244,13 @@ describe('Inquiry Security & Validation (offline unit tests)', () => {
 
       expect(res.status).toBe(201);
       expect(res.body.success).toBe(true);
+      expect(res.body.data.inquiry.propertyOwnerId).toBeUndefined();
       expect(mockedInquiry.create).toHaveBeenCalledWith(
         expect.objectContaining({
           propertyId: PROPERTY_ID,
           propertyOwnerId: OWNER_ID,
+          propertyName: 'Luxury Villa in Galle',
+          propertyLocation: 'Galle',
           email: 'jane@example.com',
         })
       );

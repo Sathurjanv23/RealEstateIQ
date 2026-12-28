@@ -59,18 +59,27 @@ export async function createInquiry(req: Request, res: Response): Promise<void> 
       ? message
       : undefined;
 
-    // Optionally record the property owner when the referenced property exists
-    let propertyOwnerId: mongoose.Types.ObjectId | undefined;
-    const property = await Property.findById(propertyId).select('createdBy').lean();
-    if (property?.createdBy) {
-      propertyOwnerId = property.createdBy;
+    // Verify referenced property exists and is eligible; derive title/location from DB
+    const property = await Property.findOne({ _id: propertyId, status: { $ne: 'rejected' } })
+      .select('createdBy title location')
+      .lean();
+    if (!property) {
+      res.status(404).json({
+        success: false,
+        message: 'Property not found.',
+        code: 'NOT_FOUND',
+      });
+      return;
     }
+
+    const verifiedPropertyName = property.title || propertyName;
+    const verifiedLocation = property.location || sanitizedLocation;
 
     const inquiry = await Inquiry.create({
       propertyId,
-      ...(propertyOwnerId ? { propertyOwnerId } : {}),
-      propertyName,
-      propertyLocation: sanitizedLocation,
+      ...(property.createdBy ? { propertyOwnerId: property.createdBy } : {}),
+      propertyName: verifiedPropertyName,
+      propertyLocation: verifiedLocation,
       name,
       phone,
       email: sanitizedEmail,
@@ -80,8 +89,8 @@ export async function createInquiry(req: Request, res: Response): Promise<void> 
 
     // Send email notification asynchronously
     emailService.sendInquiryNotification({
-      propertyName,
-      propertyLocation: sanitizedLocation,
+      propertyName: verifiedPropertyName,
+      propertyLocation: verifiedLocation,
       inquirerName: name,
       inquirerPhone: phone,
       inquirerEmail: sanitizedEmail,
@@ -92,10 +101,16 @@ export async function createInquiry(req: Request, res: Response): Promise<void> 
       logger.error(`Error in background inquiry email: ${msg}`);
     });
 
+    const publicInquiry =
+      typeof (inquiry as { toObject?: () => Record<string, unknown> }).toObject === 'function'
+        ? { ...(inquiry as { toObject: () => Record<string, unknown> }).toObject() }
+        : { ...(inquiry as unknown as Record<string, unknown>) };
+    delete publicInquiry.propertyOwnerId;
+
     res.status(201).json({
       success: true,
       message: 'Viewing inquiry submitted successfully.',
-      data: { inquiry },
+      data: { inquiry: publicInquiry },
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

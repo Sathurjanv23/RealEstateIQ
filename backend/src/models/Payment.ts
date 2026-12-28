@@ -22,6 +22,7 @@ export interface IPayment extends Document {
   lastWebhookStatusCode?: string;
   webhookProcessedAt?: Date;
   entitlementStatus?: EntitlementStatus;
+  entitlementClaimedAt?: Date;
   entitlementGrantedAt?: Date;
   sandbox?: boolean;
   customerDetails: {
@@ -96,6 +97,10 @@ const paymentSchema = new Schema<IPayment>(
       type: String,
       enum: ['pending', 'processing', 'granted', 'failed'],
       default: 'pending',
+    },
+    entitlementClaimedAt: {
+      type: Date,
+      default: null,
     },
     entitlementGrantedAt: {
       type: Date,

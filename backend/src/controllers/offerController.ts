@@ -212,29 +212,43 @@ export async function updateOfferStatus(req: AuthRequest, res: Response): Promis
       return;
     }
 
-    offer.status = nextStatus;
-    if (counterOfferAmount !== undefined) {
-      const counterNum = Number(counterOfferAmount);
-      if (!Number.isFinite(counterNum) || counterNum <= 0) {
-        res.status(400).json({
-          success: false,
-          code: 'VALIDATION_ERROR',
-          message: 'Counter offer amount must be a positive number.',
-        });
-        return;
+    const updateFields: Record<string, unknown> = { status: nextStatus };
+    if (nextStatus === 'COUNTERED' && (isSeller || isAdmin)) {
+      if (counterOfferAmount !== undefined) {
+        const counterNum = Number(counterOfferAmount);
+        if (!Number.isFinite(counterNum) || counterNum <= 0) {
+          res.status(400).json({
+            success: false,
+            code: 'VALIDATION_ERROR',
+            message: 'Counter offer amount must be a positive number.',
+          });
+          return;
+        }
+        updateFields.counterOfferAmount = counterNum;
       }
-      offer.counterOfferAmount = counterNum;
-    }
-    if (counterMessage !== undefined) {
-      offer.counterMessage = counterMessage;
+      if (typeof counterMessage === 'string') {
+        updateFields.counterMessage = counterMessage.trim();
+      }
     }
 
-    await offer.save();
+    const updatedOffer = await Offer.findOneAndUpdate(
+      { _id: id, status: offer.status },
+      { $set: updateFields },
+      { new: true, runValidators: true }
+    );
+    if (!updatedOffer) {
+      res.status(409).json({
+        success: false,
+        code: 'INVALID_STATE_TRANSITION',
+        message: 'Offer status changed concurrently. Please refresh and try again.',
+      });
+      return;
+    }
 
     res.json({
       success: true,
       message: `Offer status updated to ${status}.`,
-      data: { offer },
+      data: { offer: updatedOffer },
     });
   } catch (err: any) {
     logger.error(`updateOfferStatus error: ${err.message}`);

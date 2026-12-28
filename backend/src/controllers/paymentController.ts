@@ -106,58 +106,65 @@ function isExactNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value === value.trim();
 }
 
+const ENTITLEMENT_LEASE_MS = 5 * 60 * 1000; // 5 minutes
+
 async function grantPaymentEntitlement(payment: IPayment, now: Date): Promise<boolean> {
   const pkg = PRICING_PACKAGES.find((p) => p.id === payment.packageType);
 
   // Guard boost entitlement by both packageType and propertyId to prevent double-entitlement.
-  if (payment.packageType.startsWith('featured_listing') && payment.propertyId) {
-    const durationDays = pkg?.durationDays || 7;
-    const existingProperty = await Property.findById(payment.propertyId);
-    if (!existingProperty) {
+  if (payment.packageType.startsWith('featured_listing')) {
+    if (!payment.propertyId) {
       return false;
     }
-    const existingExpiryMs =
-      existingProperty.featuredExpiresAt instanceof Date
-        ? existingProperty.featuredExpiresAt.getTime()
-        : 0;
-    const baseTimeMs = Math.max(now.getTime(), existingExpiryMs);
-    const expiresAt = new Date(baseTimeMs + durationDays * 24 * 60 * 60 * 1000);
-
-    const updatedProperty = await Property.findByIdAndUpdate(payment.propertyId, {
-      featured: true,
-      featuredExpiresAt: expiresAt,
-    });
+    const durationMs = (pkg?.durationDays || 7) * 24 * 60 * 60 * 1000;
+    const updatedProperty = await Property.findByIdAndUpdate(
+      payment.propertyId,
+      [
+        {
+          $set: {
+            featured: true,
+            featuredExpiresAt: {
+              $add: [{ $max: [now, { $ifNull: ['$featuredExpiresAt', now] }] }, durationMs],
+            },
+          },
+        },
+      ],
+      { new: true }
+    );
     if (!updatedProperty) {
       return false;
     }
 
-    logger.info(`Property ${payment.propertyId} boosted to Featured until ${expiresAt.toISOString()}`);
+    logger.info(
+      `Property ${payment.propertyId} boosted to Featured until ${updatedProperty.featuredExpiresAt?.toISOString() ?? 'updated'}`
+    );
     return true;
   }
 
   if (payment.packageType === 'agent_pro_monthly') {
-    const durationDays = pkg?.durationDays || 30;
-    const existingUser = await User.findById(payment.userId);
-    if (!existingUser) {
-      return false;
-    }
-    const existingSubExpiryMs =
-      existingUser.subscriptionExpiresAt instanceof Date
-        ? existingUser.subscriptionExpiresAt.getTime()
-        : 0;
-    const baseTimeMs = Math.max(now.getTime(), existingSubExpiryMs);
-    const subscriptionExpiresAt = new Date(baseTimeMs + durationDays * 24 * 60 * 60 * 1000);
-
-    const updatedUser = await User.findByIdAndUpdate(payment.userId, {
-      isVerifiedAgent: true,
-      subscriptionTier: 'pro',
-      subscriptionExpiresAt,
-    });
+    const durationMs = (pkg?.durationDays || 30) * 24 * 60 * 60 * 1000;
+    const updatedUser = await User.findByIdAndUpdate(
+      payment.userId,
+      [
+        {
+          $set: {
+            isVerifiedAgent: true,
+            subscriptionTier: 'pro',
+            subscriptionExpiresAt: {
+              $add: [{ $max: [now, { $ifNull: ['$subscriptionExpiresAt', now] }] }, durationMs],
+            },
+          },
+        },
+      ],
+      { new: true }
+    );
     if (!updatedUser) {
       return false;
     }
 
-    logger.info(`User ${payment.userId} upgraded to Agent Pro until ${subscriptionExpiresAt.toISOString()}`);
+    logger.info(
+      `User ${payment.userId} upgraded to Agent Pro until ${updatedUser.subscriptionExpiresAt?.toISOString() ?? 'updated'}`
+    );
     return true;
   }
 
@@ -457,22 +464,32 @@ export const handlePayHereNotify = async (
             lastWebhookStatusCode: status_code,
             webhookProcessedAt: now,
             entitlementStatus: 'processing',
+            entitlementClaimedAt: now,
           },
         },
         { new: true }
       );
 
-      // Retry-safe claim for a previously completed payment whose entitlement grant failed or stayed pending.
+      // Retry-safe claim for a previously completed payment whose entitlement grant failed,
+      // stayed pending, or crashed while processing (stale lease).
       if (!claimedPayment) {
+        const staleBefore = new Date(now.getTime() - ENTITLEMENT_LEASE_MS);
         claimedPayment = await Payment.findOneAndUpdate(
           {
             orderId: order_id,
             status: 'completed',
-            entitlementStatus: { $in: ['pending', 'failed'] },
+            $or: [
+              { entitlementStatus: { $in: ['pending', 'failed'] } },
+              {
+                entitlementStatus: 'processing',
+                entitlementClaimedAt: { $lt: staleBefore },
+              },
+            ],
           },
           {
             $set: {
               entitlementStatus: 'processing',
+              entitlementClaimedAt: now,
               ...(sanitizedPaymentId ? { payherePaymentId: sanitizedPaymentId } : {}),
               lastWebhookStatusCode: status_code,
               webhookProcessedAt: now,
@@ -562,6 +579,17 @@ export const handlePayHereNotify = async (
       );
 
       if (!updatedPayment && status_code === '-3') {
+        await Payment.findOneAndUpdate(
+          { orderId: order_id, status: 'completed' },
+          {
+            $set: {
+              ...(sanitizedPaymentId ? { payherePaymentId: sanitizedPaymentId } : {}),
+              lastWebhookStatusCode: status_code,
+              webhookProcessedAt: now,
+            },
+          },
+          { new: true }
+        );
         logger.warn(`PayHere chargeback (-3) received for already-completed Order ${order_id}; manual review required`);
       }
     }
