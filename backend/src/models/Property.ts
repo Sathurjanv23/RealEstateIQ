@@ -17,6 +17,7 @@ export interface IProperty extends Document {
   district: string;
   status: PropertyStatus;
   featured: boolean;
+  featuredExpiresAt?: Date;
   area: number;
   landSize?: number;
   bedrooms: number;
@@ -87,6 +88,10 @@ const propertySchema = new Schema<IProperty>(
       type: Boolean,
       default: false,
       index: true,
+    },
+    featuredExpiresAt: {
+      type: Date,
+      default: null,
     },
     area: {
       type: Number,

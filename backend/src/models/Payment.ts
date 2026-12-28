@@ -17,6 +17,10 @@ export interface IPayment extends Document {
   status: PaymentStatus;
   paymentMethod: string;
   payherePaymentId?: string;
+  paidAt?: Date;
+  lastWebhookStatusCode?: string;
+  webhookProcessedAt?: Date;
+  sandbox?: boolean;
   customerDetails: {
     name: string;
     email: string;
@@ -73,6 +77,21 @@ const paymentSchema = new Schema<IPayment>(
     },
     payherePaymentId: {
       type: String,
+    },
+    paidAt: {
+      type: Date,
+      default: null,
+    },
+    lastWebhookStatusCode: {
+      type: String,
+    },
+    webhookProcessedAt: {
+      type: Date,
+      default: null,
+    },
+    sandbox: {
+      type: Boolean,
+      default: false,
     },
     customerDetails: {
       name: { type: String, required: true },

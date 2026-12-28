@@ -19,9 +19,21 @@ router.post(
   '/checkout',
   requireAuth,
   [
-    body('packageId').isString().notEmpty().withMessage('Package ID is required.'),
-    body('propertyId').optional().isString(),
-    body('phone').optional().isString(),
+    body('packageId').isString().trim().notEmpty().withMessage('Package ID is required.'),
+    body('propertyId')
+      .optional({ values: 'undefined' })
+      .isMongoId()
+      .withMessage('Valid property ID is required.'),
+    body('phone')
+      .optional({ values: 'undefined' })
+      .isString()
+      .withMessage('Phone number must be a string.')
+      .bail()
+      .trim()
+      .isLength({ max: 25 })
+      .withMessage('Phone number must not exceed 25 characters.')
+      .matches(/^$|^\+?[0-9()\-\s]{7,25}$/)
+      .withMessage('Invalid phone number format.'),
   ],
   validate,
   createCheckout
