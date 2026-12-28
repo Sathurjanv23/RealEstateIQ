@@ -1,8 +1,10 @@
+import crypto from 'crypto';
 import multer from 'multer';
 import { v2 as cloudinary } from 'cloudinary';
 import { CloudinaryStorage } from 'multer-storage-cloudinary';
 import path from 'path';
 import fs from 'fs';
+import { createError } from './errorHandler';
 import { logger } from '../utils/logger';
 
 const CLOUDINARY_CONFIGURED =
@@ -10,10 +12,44 @@ const CLOUDINARY_CONFIGURED =
     process.env.CLOUDINARY_API_KEY &&
     process.env.CLOUDINARY_API_SECRET);
 
+export const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]);
+
+export const MIME_TO_EXTENSION: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+};
+
+export const ALLOWED_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+
+export function isAllowedImageUpload(mimetype: string, originalname: string): boolean {
+  const normalizedMime = mimetype.toLowerCase().trim();
+  const ext = path.extname(originalname).toLowerCase();
+  if (!ALLOWED_IMAGE_MIME_TYPES.has(normalizedMime)) {
+    return false;
+  }
+  if (!ALLOWED_IMAGE_EXTENSIONS.has(ext)) {
+    return false;
+  }
+  if (normalizedMime === 'image/png' && ext !== '.png') return false;
+  if (normalizedMime === 'image/webp' && ext !== '.webp') return false;
+  if (normalizedMime === 'image/jpeg' && ext !== '.jpg' && ext !== '.jpeg') return false;
+  return true;
+}
+
+export function generateSafeUploadFilename(mimetype: string): string {
+  const ext = MIME_TO_EXTENSION[mimetype.toLowerCase().trim()] || '.jpg';
+  return `property-${Date.now()}-${crypto.randomUUID()}${ext}`;
+}
+
 if (CLOUDINARY_CONFIGURED) {
   cloudinary.config({
     cloud_name: process.env.CLOUDINARY_CLOUD_NAME!,
-    api_key:    process.env.CLOUDINARY_API_KEY!,
+    api_key: process.env.CLOUDINARY_API_KEY!,
     api_secret: process.env.CLOUDINARY_API_SECRET!,
     secure: true,
   });
@@ -43,22 +79,25 @@ const diskStorage = multer.diskStorage({
     cb(null, uploadDir);
   },
   filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    cb(null, `property-${uniqueSuffix}${ext}`);
+    cb(null, generateSafeUploadFilename(file.mimetype));
   },
 });
 
 const fileFilter = (
-  _req: any,
+  _req: unknown,
   file: Express.Multer.File,
   cb: multer.FileFilterCallback
 ) => {
-  const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
-  if (allowed.includes(file.mimetype)) {
+  if (isAllowedImageUpload(file.mimetype, file.originalname)) {
     cb(null, true);
   } else {
-    cb(new Error('Only JPEG, PNG, and WebP image files are allowed.'));
+    cb(
+      createError(
+        'Only valid JPEG, PNG, and WebP image files with matching extensions are allowed.',
+        400,
+        'INVALID_FILE_TYPE'
+      ) as unknown as Error
+    );
   }
 };
 
@@ -69,7 +108,7 @@ const fileFilter = (
  */
 export const upload = multer({
   storage: CLOUDINARY_CONFIGURED ? cloudinaryStorage : diskStorage,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
+  limits: { fileSize: 5 * 1024 * 1024, files: 8 }, // 5 MB max, 8 files max
   fileFilter,
 });
 
