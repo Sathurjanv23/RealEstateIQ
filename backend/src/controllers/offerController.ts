@@ -1,8 +1,24 @@
 import { Response } from 'express';
+import mongoose from 'mongoose';
 import { AuthRequest } from '../middleware/auth';
 import { Offer, OfferStatus, FinancingType } from '../models/Offer';
 import { Property } from '../models/Property';
 import { logger } from '../utils/logger';
+
+const ALLOWED_OFFER_TRANSITIONS: Record<OfferStatus, OfferStatus[]> = {
+  PENDING: ['ACCEPTED', 'COUNTERED', 'REJECTED', 'WITHDRAWN'],
+  COUNTERED: ['ACCEPTED', 'COUNTERED', 'REJECTED', 'WITHDRAWN'],
+  ACCEPTED: [],
+  REJECTED: [],
+  WITHDRAWN: [],
+};
+
+const VALID_OFFER_STATUSES = new Set<OfferStatus>([
+  'ACCEPTED',
+  'COUNTERED',
+  'REJECTED',
+  'WITHDRAWN',
+]);
 
 export async function createOffer(req: AuthRequest, res: Response): Promise<void> {
   try {
@@ -23,10 +39,26 @@ export async function createOffer(req: AuthRequest, res: Response): Promise<void
       termsMessage,
     } = req.body;
 
-    if (!propertyId || !offerAmount || !buyerName || !buyerPhone || !buyerEmail) {
+    if (!propertyId || offerAmount === undefined || !buyerName || !buyerPhone || !buyerEmail) {
       res.status(400).json({
         success: false,
+        code: 'VALIDATION_ERROR',
         message: 'Missing required fields: propertyId, offerAmount, buyerName, buyerEmail, and buyerPhone are required.',
+      });
+      return;
+    }
+
+    if (typeof propertyId !== 'string' || !mongoose.Types.ObjectId.isValid(propertyId)) {
+      res.status(400).json({ success: false, code: 'INVALID_ID', message: 'Invalid property ID.' });
+      return;
+    }
+
+    const offerAmountNum = Number(offerAmount);
+    if (!Number.isFinite(offerAmountNum) || offerAmountNum <= 0) {
+      res.status(400).json({
+        success: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Offer amount must be a positive number.',
       });
       return;
     }
@@ -37,9 +69,18 @@ export async function createOffer(req: AuthRequest, res: Response): Promise<void
       return;
     }
 
-    const askingPrice = property.askingPrice || Number(offerAmount);
+    if (property.createdBy?.toString() === buyerId.toString()) {
+      res.status(400).json({
+        success: false,
+        code: 'SELF_OFFER_NOT_ALLOWED',
+        message: 'You cannot submit an offer on your own property.',
+      });
+      return;
+    }
+
+    const askingPrice = property.askingPrice || offerAmountNum;
     const differencePercent = askingPrice > 0
-      ? Number((((Number(offerAmount) - askingPrice) / askingPrice) * 100).toFixed(1))
+      ? Number((((offerAmountNum - askingPrice) / askingPrice) * 100).toFixed(1))
       : 0;
 
     const offer = await Offer.create({
@@ -49,7 +90,7 @@ export async function createOffer(req: AuthRequest, res: Response): Promise<void
       buyerName,
       buyerEmail,
       buyerPhone,
-      offerAmount: Number(offerAmount),
+      offerAmount: offerAmountNum,
       askingPrice,
       differencePercent,
       financingType: financingType as FinancingType,
@@ -122,13 +163,23 @@ export async function updateOfferStatus(req: AuthRequest, res: Response): Promis
     const { id } = req.params;
     const { status, counterOfferAmount, counterMessage } = req.body;
 
+    if (typeof id !== 'string' || !mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ success: false, code: 'INVALID_ID', message: 'Invalid offer ID.' });
+      return;
+    }
+
+    if (typeof status !== 'string' || !VALID_OFFER_STATUSES.has(status as OfferStatus)) {
+      res.status(400).json({ success: false, code: 'VALIDATION_ERROR', message: 'Invalid offer status.' });
+      return;
+    }
+
     const offer = await Offer.findById(id);
     if (!offer) {
       res.status(404).json({ success: false, message: 'Offer not found' });
       return;
     }
 
-    // Ensure only seller (or buyer withdrawing) can update
+    // Ensure only seller, buyer, or admin can update
     const isSeller = offer.sellerId?.toString() === userId?.toString();
     const isBuyer = offer.buyerId.toString() === userId?.toString();
     const isAdmin = req.user?.role === 'ADMIN';
@@ -138,14 +189,41 @@ export async function updateOfferStatus(req: AuthRequest, res: Response): Promis
       return;
     }
 
-    if (isBuyer && status !== 'WITHDRAWN') {
+    const nextStatus = status as OfferStatus;
+
+    // Enforce state transition state machine
+    const allowedNext = ALLOWED_OFFER_TRANSITIONS[offer.status] || [];
+    if (!allowedNext.includes(nextStatus)) {
+      res.status(409).json({
+        success: false,
+        code: 'INVALID_STATE_TRANSITION',
+        message: `Cannot transition offer from ${offer.status} to ${nextStatus}.`,
+      });
+      return;
+    }
+
+    // Role-based transition permissions
+    if (nextStatus === 'WITHDRAWN' && !isBuyer) {
+      res.status(403).json({ success: false, message: 'Only the buyer may withdraw an offer' });
+      return;
+    }
+    if (nextStatus !== 'WITHDRAWN' && !isSeller && !isAdmin) {
       res.status(403).json({ success: false, message: 'Buyer may only withdraw an offer' });
       return;
     }
 
-    offer.status = status as OfferStatus;
+    offer.status = nextStatus;
     if (counterOfferAmount !== undefined) {
-      offer.counterOfferAmount = Number(counterOfferAmount);
+      const counterNum = Number(counterOfferAmount);
+      if (!Number.isFinite(counterNum) || counterNum <= 0) {
+        res.status(400).json({
+          success: false,
+          code: 'VALIDATION_ERROR',
+          message: 'Counter offer amount must be a positive number.',
+        });
+        return;
+      }
+      offer.counterOfferAmount = counterNum;
     }
     if (counterMessage !== undefined) {
       offer.counterMessage = counterMessage;

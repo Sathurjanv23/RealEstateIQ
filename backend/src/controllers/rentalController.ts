@@ -1,8 +1,22 @@
 import { Response } from 'express';
+import mongoose from 'mongoose';
 import { AuthRequest } from '../middleware/auth';
 import { RentalApplication, ApplicationStatus, EmploymentStatus } from '../models/RentalApplication';
 import { Property } from '../models/Property';
 import { logger } from '../utils/logger';
+
+const ALLOWED_RENTAL_TRANSITIONS: Record<ApplicationStatus, ApplicationStatus[]> = {
+  PENDING: ['APPROVED', 'DECLINED', 'WITHDRAWN'],
+  APPROVED: [],
+  DECLINED: [],
+  WITHDRAWN: [],
+};
+
+const VALID_RENTAL_STATUSES = new Set<ApplicationStatus>([
+  'APPROVED',
+  'DECLINED',
+  'WITHDRAWN',
+]);
 
 export async function createRentalApplication(req: AuthRequest, res: Response): Promise<void> {
   try {
@@ -25,13 +39,48 @@ export async function createRentalApplication(req: AuthRequest, res: Response): 
       moveInDate,
       leaseDurationMonths = 12,
       additionalNotes,
-      identityVerificationConsent = true,
+      identityVerificationConsent,
     } = req.body;
 
     if (!propertyId || !fullName || !email || !phone || monthlyIncome === undefined || !moveInDate) {
       res.status(400).json({
         success: false,
+        code: 'VALIDATION_ERROR',
         message: 'Missing required fields: propertyId, fullName, email, phone, monthlyIncome, and moveInDate are required.',
+      });
+      return;
+    }
+
+    if (identityVerificationConsent !== true) {
+      res.status(400).json({
+        success: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Identity verification consent must be explicitly granted (true).',
+      });
+      return;
+    }
+
+    if (typeof propertyId !== 'string' || !mongoose.Types.ObjectId.isValid(propertyId)) {
+      res.status(400).json({ success: false, code: 'INVALID_ID', message: 'Invalid property ID.' });
+      return;
+    }
+
+    const monthlyIncomeNum = Number(monthlyIncome);
+    if (!Number.isFinite(monthlyIncomeNum) || monthlyIncomeNum < 0) {
+      res.status(400).json({
+        success: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Monthly income must be non-negative.',
+      });
+      return;
+    }
+
+    const parsedMoveInDate = new Date(moveInDate);
+    if (Number.isNaN(parsedMoveInDate.getTime())) {
+      res.status(400).json({
+        success: false,
+        code: 'VALIDATION_ERROR',
+        message: 'moveInDate must be a valid ISO8601 date.',
       });
       return;
     }
@@ -49,15 +98,15 @@ export async function createRentalApplication(req: AuthRequest, res: Response): 
       fullName,
       email,
       phone,
-      monthlyIncome: Number(monthlyIncome),
+      monthlyIncome: monthlyIncomeNum,
       employmentStatus: employmentStatus as EmploymentStatus,
       employerOrBusinessName,
       occupantsCount: Number(occupantsCount) || 1,
       hasPets: Boolean(hasPets),
-      moveInDate: new Date(moveInDate),
+      moveInDate: parsedMoveInDate,
       leaseDurationMonths: Number(leaseDurationMonths) || 12,
       additionalNotes,
-      identityVerificationConsent: Boolean(identityVerificationConsent),
+      identityVerificationConsent: true,
       status: 'PENDING',
     });
 
@@ -125,6 +174,16 @@ export async function updateApplicationStatus(req: AuthRequest, res: Response): 
     const { id } = req.params;
     const { status } = req.body;
 
+    if (typeof id !== 'string' || !mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ success: false, code: 'INVALID_ID', message: 'Invalid application ID.' });
+      return;
+    }
+
+    if (typeof status !== 'string' || !VALID_RENTAL_STATUSES.has(status as ApplicationStatus)) {
+      res.status(400).json({ success: false, code: 'VALIDATION_ERROR', message: 'Invalid application status.' });
+      return;
+    }
+
     const application = await RentalApplication.findById(id);
     if (!application) {
       res.status(404).json({ success: false, message: 'Application not found' });
@@ -140,12 +199,29 @@ export async function updateApplicationStatus(req: AuthRequest, res: Response): 
       return;
     }
 
-    if (isTenant && status !== 'WITHDRAWN') {
+    const nextStatus = status as ApplicationStatus;
+
+    // Enforce state transition state machine
+    const allowedNext = ALLOWED_RENTAL_TRANSITIONS[application.status] || [];
+    if (!allowedNext.includes(nextStatus)) {
+      res.status(409).json({
+        success: false,
+        code: 'INVALID_STATE_TRANSITION',
+        message: `Cannot transition application from ${application.status} to ${nextStatus}.`,
+      });
+      return;
+    }
+
+    if (nextStatus === 'WITHDRAWN' && !isTenant) {
+      res.status(403).json({ success: false, message: 'Only the tenant may withdraw an application' });
+      return;
+    }
+    if (nextStatus !== 'WITHDRAWN' && !isLandlord && !isAdmin) {
       res.status(403).json({ success: false, message: 'Tenant may only withdraw an application' });
       return;
     }
 
-    application.status = status as ApplicationStatus;
+    application.status = nextStatus;
     await application.save();
 
     res.json({

@@ -4,6 +4,13 @@ import { MlModel } from '../models/MlModel';
 import { getMlModelInfo } from '../utils/mlClient';
 import { AuthRequest } from '../middleware/auth';
 
+const parseFiniteNumber = (value: unknown): number | null => {
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+};
+
 // ── Market analytics ──────────────────────────────────────────────────────
 export const getMarketAnalytics = async (
   req: AuthRequest,
@@ -13,8 +20,12 @@ export const getMarketAnalytics = async (
   try {
     const { location, propertyType } = req.query;
     const filter: Record<string, unknown> = {};
-    if (location) filter.location = location;
-    if (propertyType) filter.propertyType = propertyType;
+    if (typeof location === 'string' && location.trim()) {
+      filter.location = location.trim();
+    }
+    if (typeof propertyType === 'string' && propertyType.trim()) {
+      filter.propertyType = propertyType.trim();
+    }
 
     const [overallStats, byLocation, byPropertyType, priceDistribution] =
       await Promise.all([
@@ -69,8 +80,8 @@ export const getMarketAnalytics = async (
           {
             $bucket: {
               groupBy: '$askingPrice',
-              boundaries: [0, 200000, 400000, 600000, 800000, 1000000, 2000000],
-              default: '2000000+',
+              boundaries: [0, 10000000, 25000000, 50000000, 75000000, 100000000, 200000000],
+              default: '200000000+',
               output: { count: { $sum: 1 } },
             },
           },
@@ -140,10 +151,20 @@ export const getRecommendations = async (
       propertyType,
     } = req.query;
 
+    const safeLocation = typeof location === 'string' && location.trim() ? location.trim() : null;
+    const safePropertyType =
+      typeof propertyType === 'string' && propertyType.trim() ? propertyType.trim() : null;
+
+    const budgetNum = parseFiniteNumber(budget);
+    const bedsWanted = parseFiniteNumber(bedrooms);
+    const bathsWanted = parseFiniteNumber(bathrooms);
+    const minAreaNum = parseFiniteNumber(minArea);
+    const maxAreaNum = parseFiniteNumber(maxArea);
+
     // Fetch candidate properties
     const filter: Record<string, unknown> = {};
-    if (location) filter.location = location;
-    if (propertyType) filter.propertyType = propertyType;
+    if (safeLocation) filter.location = safeLocation;
+    if (safePropertyType) filter.propertyType = safePropertyType;
 
     const properties = await Property.find(filter).limit(100);
 
@@ -154,22 +175,20 @@ export const getRecommendations = async (
         let maxScore = 0;
 
         // Budget match (40 points)
-        if (budget && prop.askingPrice) {
+        if (budgetNum !== null && budgetNum > 0 && prop.askingPrice) {
           maxScore += 40;
-          const budgetNum = Number(budget);
           if (prop.askingPrice <= budgetNum) {
             const ratio = prop.askingPrice / budgetNum;
             score += ratio >= 0.7 ? 40 : ratio >= 0.5 ? 25 : 10;
           }
-        } else if (!budget) {
+        } else if (budgetNum === null) {
           maxScore += 40;
           score += 20; // neutral
         }
 
         // Bedrooms (20 points)
-        if (bedrooms) {
+        if (bedsWanted !== null) {
           maxScore += 20;
-          const bedsWanted = Number(bedrooms);
           if (prop.bedrooms === bedsWanted) score += 20;
           else if (Math.abs(prop.bedrooms - bedsWanted) === 1) score += 12;
           else if (Math.abs(prop.bedrooms - bedsWanted) === 2) score += 5;
@@ -179,9 +198,8 @@ export const getRecommendations = async (
         }
 
         // Bathrooms (15 points)
-        if (bathrooms) {
+        if (bathsWanted !== null) {
           maxScore += 15;
-          const bathsWanted = Number(bathrooms);
           if (prop.bathrooms === bathsWanted) score += 15;
           else if (Math.abs(prop.bathrooms - bathsWanted) === 1) score += 8;
         } else {
@@ -190,10 +208,10 @@ export const getRecommendations = async (
         }
 
         // Area (25 points)
-        if (minArea || maxArea) {
+        if (minAreaNum !== null || maxAreaNum !== null) {
           maxScore += 25;
-          const min = minArea ? Number(minArea) : 0;
-          const max = maxArea ? Number(maxArea) : Infinity;
+          const min = minAreaNum ?? 0;
+          const max = maxAreaNum ?? Infinity;
           if (prop.area >= min && prop.area <= max) score += 25;
           else if (prop.area >= min * 0.8 && prop.area <= max * 1.2) score += 12;
         } else {
@@ -214,13 +232,13 @@ export const getRecommendations = async (
       data: {
         recommendations: scored,
         matchingCriteria: {
-          budget: budget || null,
-          location: location || null,
-          bedrooms: bedrooms || null,
-          bathrooms: bathrooms || null,
-          minArea: minArea || null,
-          maxArea: maxArea || null,
-          propertyType: propertyType || null,
+          budget: budgetNum,
+          location: safeLocation,
+          bedrooms: bedsWanted,
+          bathrooms: bathsWanted,
+          minArea: minAreaNum,
+          maxArea: maxAreaNum,
+          propertyType: safePropertyType,
         },
         note: 'Recommendations use rule-based weighted scoring, not an ML model.',
       },
@@ -265,14 +283,10 @@ export const getModelInfo = async (
       return;
     }
 
-    res.json({
-      success: true,
-      data: {
-        model_version: 'GB-v1.0',
-        algorithm: 'GradientBoostingRegressor',
-        dataset_version: 'v3.0-authentic-sl-real-estate-14937rows',
-        metrics: { r2: 0.366, mae: 13107389.8, rmse: 28877759.07 },
-      },
+    res.status(503).json({
+      success: false,
+      code: 'MODEL_INFO_UNAVAILABLE',
+      message: 'Model information is currently unavailable.',
     });
   } catch (err) {
     next(err);

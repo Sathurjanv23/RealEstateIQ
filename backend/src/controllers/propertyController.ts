@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import mongoose from 'mongoose';
 import { Property } from '../models/Property';
 import { SavedProperty } from '../models/SavedProperty';
 import { Prediction } from '../models/Prediction';
@@ -7,6 +8,55 @@ import { createError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { mapToMlHub } from '../utils/sriLankaLocations';
 import { isCloudinaryActive } from '../middleware/upload';
+
+const escapeRegex = (value: string): string =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const parseNonNegativeNumber = (value: unknown): number | null => {
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+};
+
+const VALID_PROPERTY_STATUSES = new Set(['active', 'pending', 'sold', 'rejected']);
+
+const ALLOWED_PROPERTY_FIELDS = [
+  'title',
+  'description',
+  'propertyType',
+  'listingType',
+  'rentalPeriod',
+  'depositAmount',
+  'location',
+  'district',
+  'area',
+  'landSize',
+  'bedrooms',
+  'bathrooms',
+  'parking',
+  'houseAge',
+  'amenities',
+  'askingPrice',
+  'latitude',
+  'longitude',
+  'images',
+] as const;
+
+const pickAllowedPropertyFields = (body: unknown): Record<string, unknown> => {
+  const picked: Record<string, unknown> = {};
+  if (!body || typeof body !== 'object') return picked;
+  const record = body as Record<string, unknown>;
+  for (const field of ALLOWED_PROPERTY_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(record, field) && record[field] !== undefined) {
+      picked[field] = record[field];
+    }
+  }
+  return picked;
+};
+
+const isValidObjectId = (id: unknown): boolean =>
+  typeof id === 'string' && mongoose.Types.ObjectId.isValid(id);
 
 // ── List / Search / Filter ─────────────────────────────────────────────────
 export const getProperties = async (
@@ -17,6 +67,7 @@ export const getProperties = async (
   try {
     const {
       location,
+      district,
       propertyType,
       minPrice,
       maxPrice,
@@ -34,42 +85,66 @@ export const getProperties = async (
 
     const filter: Record<string, unknown> = {};
 
-    // For non-admin, default to only active listings
-    if (status && req.user?.role === 'ADMIN') {
-      filter.status = status;
+    // For non-admin, default to only active/non-rejected listings
+    if (typeof status === 'string' && status.trim() && req.user?.role === 'ADMIN') {
+      filter.status = status.trim();
     } else {
       filter.status = { $ne: 'rejected' }; // Show active and pending (or active by default)
     }
 
     const andClauses: Record<string, unknown>[] = [];
 
-    if (location) {
+    if (typeof location === 'string' && location.trim()) {
+      const escapedLocation = escapeRegex(location.trim());
       andClauses.push({
         $or: [
-          { location: { $regex: new RegExp(`^${location}$`, 'i') } },
-          { district: { $regex: new RegExp(`^${location}$`, 'i') } },
+          { location: { $regex: new RegExp(`^${escapedLocation}$`, 'i') } },
+          { district: { $regex: new RegExp(`^${escapedLocation}$`, 'i') } },
         ],
       });
     }
 
-    if (propertyType) filter.propertyType = propertyType;
-    if (listingType && (listingType === 'sale' || listingType === 'rent')) filter.listingType = listingType;
-    if (featured === 'true') filter.featured = true;
-    if (bedrooms) filter.bedrooms = { $gte: Number(bedrooms) };
-    if (bathrooms) filter.bathrooms = { $gte: Number(bathrooms) };
-    if (minArea || maxArea) {
-      filter.area = {};
-      if (minArea) (filter.area as Record<string, number>).$gte = Number(minArea);
-      if (maxArea) (filter.area as Record<string, number>).$lte = Number(maxArea);
-    }
-    if (minPrice || maxPrice) {
-      filter.askingPrice = {};
-      if (minPrice) (filter.askingPrice as Record<string, number>).$gte = Number(minPrice);
-      if (maxPrice) (filter.askingPrice as Record<string, number>).$lte = Number(maxPrice);
+    if (typeof district === 'string' && district.trim()) {
+      const escapedDistrict = escapeRegex(district.trim());
+      andClauses.push({
+        district: { $regex: new RegExp(`^${escapedDistrict}$`, 'i') },
+      });
     }
 
-    if (search && typeof search === 'string' && search.trim()) {
-      const sanitized = search.trim();
+    if (typeof propertyType === 'string' && propertyType.trim()) {
+      filter.propertyType = propertyType.trim();
+    }
+    if (typeof listingType === 'string' && (listingType === 'sale' || listingType === 'rent')) {
+      filter.listingType = listingType;
+    }
+    if (featured === 'true') filter.featured = true;
+
+    const bedroomsNum = parseNonNegativeNumber(bedrooms);
+    if (bedroomsNum !== null) filter.bedrooms = { $gte: bedroomsNum };
+
+    const bathroomsNum = parseNonNegativeNumber(bathrooms);
+    if (bathroomsNum !== null) filter.bathrooms = { $gte: bathroomsNum };
+
+    const minAreaNum = parseNonNegativeNumber(minArea);
+    const maxAreaNum = parseNonNegativeNumber(maxArea);
+    if (minAreaNum !== null || maxAreaNum !== null) {
+      const areaFilter: Record<string, number> = {};
+      if (minAreaNum !== null) areaFilter.$gte = minAreaNum;
+      if (maxAreaNum !== null) areaFilter.$lte = maxAreaNum;
+      filter.area = areaFilter;
+    }
+
+    const minPriceNum = parseNonNegativeNumber(minPrice);
+    const maxPriceNum = parseNonNegativeNumber(maxPrice);
+    if (minPriceNum !== null || maxPriceNum !== null) {
+      const priceFilter: Record<string, number> = {};
+      if (minPriceNum !== null) priceFilter.$gte = minPriceNum;
+      if (maxPriceNum !== null) priceFilter.$lte = maxPriceNum;
+      filter.askingPrice = priceFilter;
+    }
+
+    if (typeof search === 'string' && search.trim()) {
+      const sanitized = escapeRegex(search.trim().slice(0, 100));
       andClauses.push({
         $or: [
           { title: { $regex: sanitized, $options: 'i' } },
@@ -84,15 +159,17 @@ export const getProperties = async (
       filter.$and = andClauses;
     }
 
-    const pageNum = Math.max(1, parseInt(page as string));
-    const limitNum = Math.min(50, Math.max(1, parseInt(limit as string)));
+    const parsedPage = typeof page === 'string' ? parseInt(page, 10) : NaN;
+    const pageNum = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
+    const parsedLimit = typeof limit === 'string' ? parseInt(limit, 10) : NaN;
+    const limitNum = Number.isFinite(parsedLimit) && parsedLimit >= 1 ? Math.min(50, parsedLimit) : 12;
     const skip = (pageNum - 1) * limitNum;
 
     // Use .lean() and projection for 10K+ zero-lag queries
     const [properties, total] = await Promise.all([
       Property.find(filter)
         .select('title description propertyType location district area landSize bedrooms bathrooms parking houseAge askingPrice images featured status createdAt createdBy')
-        .populate('createdBy', 'name email')
+        .populate('createdBy', 'name')
         .sort({ featured: -1, createdAt: -1 })
         .skip(skip)
         .limit(limitNum)
@@ -124,8 +201,13 @@ export const getProperty = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    if (!isValidObjectId(req.params.id)) {
+      next(createError('Invalid property ID.', 400, 'INVALID_ID'));
+      return;
+    }
+
     const property = await Property.findById(req.params.id)
-      .populate('createdBy', 'name email phone')
+      .populate('createdBy', 'name')
       .lean();
 
     if (!property) {
@@ -145,8 +227,8 @@ export const createProperty = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const propertyData = { ...req.body };
-    if (!propertyData.district && propertyData.location) {
+    const propertyData = pickAllowedPropertyFields(req.body);
+    if (!propertyData.district && typeof propertyData.location === 'string') {
       propertyData.district = propertyData.location;
     }
 
@@ -178,6 +260,11 @@ export const updateProperty = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    if (!isValidObjectId(req.params.id)) {
+      next(createError('Invalid property ID.', 400, 'INVALID_ID'));
+      return;
+    }
+
     const property = await Property.findById(req.params.id);
     if (!property) {
       next(createError('Property not found.', 404, 'NOT_FOUND'));
@@ -192,8 +279,15 @@ export const updateProperty = async (
       return;
     }
 
-    const updateData = { ...req.body };
-    if (updateData.location && !updateData.district) {
+    const updateData = pickAllowedPropertyFields(req.body);
+    if (
+      isAdmin &&
+      typeof req.body?.status === 'string' &&
+      VALID_PROPERTY_STATUSES.has(req.body.status)
+    ) {
+      updateData.status = req.body.status;
+    }
+    if (typeof updateData.location === 'string' && !updateData.district) {
       updateData.district = updateData.location;
     }
 
@@ -223,6 +317,11 @@ export const deleteProperty = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    if (!isValidObjectId(req.params.id)) {
+      next(createError('Invalid property ID.', 400, 'INVALID_ID'));
+      return;
+    }
+
     const property = await Property.findById(req.params.id);
     if (!property) {
       next(createError('Property not found.', 404, 'NOT_FOUND'));
@@ -260,6 +359,10 @@ export const saveProperty = async (
 ): Promise<void> => {
   try {
     const { id: propertyId } = req.params;
+    if (!isValidObjectId(propertyId)) {
+      next(createError('Invalid property ID.', 400, 'INVALID_ID'));
+      return;
+    }
     const userId = req.user!._id.toString();
 
     const property = await Property.findById(propertyId);
@@ -295,6 +398,10 @@ export const unsaveProperty = async (
 ): Promise<void> => {
   try {
     const { id: propertyId } = req.params;
+    if (!isValidObjectId(propertyId)) {
+      next(createError('Invalid property ID.', 400, 'INVALID_ID'));
+      return;
+    }
     const userId = req.user!._id.toString();
 
     const deleted = await SavedProperty.findOneAndDelete({ userId, propertyId });
@@ -346,6 +453,10 @@ export const compareProperties = async (
     }
     if (ids.length > 5) {
       next(createError('Cannot compare more than 5 properties at once.', 400, 'VALIDATION_ERROR'));
+      return;
+    }
+    if (!ids.every((id) => isValidObjectId(id))) {
+      next(createError('One or more property IDs are invalid.', 400, 'INVALID_ID'));
       return;
     }
 
