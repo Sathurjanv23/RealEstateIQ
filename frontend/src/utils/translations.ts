@@ -45,7 +45,7 @@ export const TRANSLATIONS: Record<LanguageCode, Record<string, string>> = {
     btnSave: 'Save',
     btnSaved: 'Saved',
     btnShare: 'Share',
-    btnDownloadCert: 'Valuation Certificate',
+    btnDownloadCert: 'Valuation Estimate Summary',
 
     // Tools
     toolHiddenCostTitle: 'Hidden Cost Detector™',
@@ -91,11 +91,11 @@ export const TRANSLATIONS: Record<LanguageCode, Record<string, string>> = {
     btnSave: 'சேமிக்க',
     btnSaved: 'சேமிக்கப்பட்டது',
     btnShare: 'பகிர்க',
-    btnDownloadCert: 'மதிப்பீட்டு சான்றிதழ்',
+    btnDownloadCert: 'மதிப்பீட்டு சுருக்கம்',
 
     // Tools
     toolHiddenCostTitle: 'மறைமுகச் செலவு கால்குலேட்டர்™',
-    toolHiddenCostSubtitle: 'முத்திரை வரி, நோட்டரி கட்டணம், சட்டச் செலவுகளைத் துல்லியமாகக் கணக்கிடுக.',
+    toolHiddenCostSubtitle: 'முத்திரை வரி, நோட்டரி கட்டணம், சட்டச் செலவுகளை மதிப்பிடுக.',
     toolNeighborhoodScoreTitle: 'AI பகுதி வாழ்க்கைத்தர மதிப்பீடு™',
     toolPriceWatch: 'விலை மாற்ற எச்சரிக்கை',
     toolMortgageCalc: 'வங்கி வீட்டுக் கடன் EMI கால்குலேட்டர்',
@@ -137,7 +137,7 @@ export const TRANSLATIONS: Record<LanguageCode, Record<string, string>> = {
     btnSave: 'සුරකින්න',
     btnSaved: 'සුරකින ලදි',
     btnShare: 'බෙදාහරින්න',
-    btnDownloadCert: 'තක්සේරු සහතිකය',
+    btnDownloadCert: 'තක්සේරු සාරාංශය',
 
     // Tools
     toolHiddenCostTitle: 'සැඟවුණු පිරිවැය අනාවරකය™',
