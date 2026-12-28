@@ -1,9 +1,21 @@
 import { Request, Response, NextFunction } from 'express';
+import mongoose from 'mongoose';
 import { Prediction } from '../models/Prediction';
-import { callMlPredict } from '../utils/mlClient';
+import { callMlPredict, getMlModelInfo, mapPredictionInterval } from '../utils/mlClient';
 import { audit } from '../utils/auditLogger';
 import { createError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
+
+function extractModelMetrics(modelInfo: Record<string, unknown> | null) {
+  const raw = modelInfo?.metrics as Record<string, unknown> | undefined;
+  if (!raw || typeof raw !== 'object') return null;
+  return {
+    mae: typeof raw.mae === 'number' ? raw.mae : null,
+    rmse: typeof raw.rmse === 'number' ? raw.rmse : null,
+    r2: typeof raw.r2 === 'number' ? raw.r2 : null,
+    log_r2: typeof raw.log_r2 === 'number' ? raw.log_r2 : null,
+  };
+}
 
 // ── Estimate prediction via authentic ML Model (no login required) ──────────
 export const estimatePrediction = async (
@@ -13,14 +25,17 @@ export const estimatePrediction = async (
 ): Promise<void> => {
   try {
     const { area, bedrooms, bathrooms, location, house_age, parking } = req.body;
-    const mlResult = await callMlPredict({
-      area: Number(area),
-      bedrooms: Number(bedrooms) || 3,
-      bathrooms: Number(bathrooms) || 2,
-      location: location || 'Colombo',
-      house_age: Number(house_age) || 5,
-      parking: Number(parking) || 1,
-    });
+    const [mlResult, modelInfo] = await Promise.all([
+      callMlPredict({
+        area: Number(area),
+        bedrooms: Number(bedrooms) || 3,
+        bathrooms: Number(bathrooms) || 2,
+        location: location || 'Colombo',
+        house_age: Number(house_age) || 5,
+        parking: Number(parking) || 1,
+      }),
+      getMlModelInfo(),
+    ]);
 
     res.status(200).json({
       success: true,
@@ -33,6 +48,11 @@ export const estimatePrediction = async (
           datasetVersion: mlResult.dataset_version,
           featureImportance: mlResult.feature_importance,
           shapBreakdown: mlResult.shap_breakdown || null,
+          predictionInterval: mapPredictionInterval(mlResult.prediction_interval),
+          explanationMethod: mlResult.explanation_method ?? null,
+          lowDataWarning: Boolean(mlResult.low_data_warning),
+          districtSampleCount: mlResult.district_sample_count ?? null,
+          modelMetrics: extractModelMetrics(modelInfo),
           disclaimer: mlResult.disclaimer,
         },
       },
@@ -52,15 +72,21 @@ export const createPrediction = async (
     const { area, bedrooms, bathrooms, location, house_age, parking, propertyId } =
       req.body;
 
-    // Call the Python ML service — all 23 Sri Lanka districts supported directly
-    const mlResult = await callMlPredict({
-      area,
-      bedrooms,
-      bathrooms,
-      location, // passed directly, model trained on all 23 districts
-      house_age,
-      parking,
-    });
+    // Call the Python ML service — returns honest metrics, intervals, and low-data warnings
+    const [mlResult, modelInfo] = await Promise.all([
+      callMlPredict({
+        area,
+        bedrooms,
+        bathrooms,
+        location,
+        house_age,
+        parking,
+      }),
+      getMlModelInfo(),
+    ]);
+
+    const predictionInterval = mapPredictionInterval(mlResult.prediction_interval);
+    const modelMetrics = extractModelMetrics(modelInfo);
 
     // Persist prediction to MongoDB
     const prediction = await Prediction.create({
@@ -97,11 +123,16 @@ export const createPrediction = async (
           datasetVersion: prediction.datasetVersion,
           featureImportance: prediction.featureImportance,
           shapBreakdown: prediction.shapBreakdown || mlResult.shap_breakdown || null,
+          predictionInterval,
+          explanationMethod: mlResult.explanation_method ?? null,
+          lowDataWarning: Boolean(mlResult.low_data_warning),
+          districtSampleCount: mlResult.district_sample_count ?? null,
+          modelMetrics,
           inputFeatures: prediction.inputFeatures,
           createdAt: prediction.createdAt,
           disclaimer:
-            'This is an ML model estimate trained on authentic Sri Lanka real estate market data. ' +
-            'It is not a guaranteed market valuation.',
+            'This is an automated ML model estimate trained on Sri Lankan housing market listings. ' +
+            'It is not a statutory or guaranteed market valuation.',
         },
       },
     });
@@ -118,8 +149,10 @@ export const getPredictionHistory = async (
 ): Promise<void> => {
   try {
     const userId = req.user!._id;
-    const page = Math.max(1, parseInt((req.query.page as string) || '1'));
-    const limit = Math.min(50, parseInt((req.query.limit as string) || '10'));
+    const rawPage = parseInt(req.query.page as string, 10);
+    const rawLimit = parseInt(req.query.limit as string, 10);
+    const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
+    const limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(50, rawLimit) : 10;
     const skip = (page - 1) * limit;
 
     const [predictions, total] = await Promise.all([
@@ -155,8 +188,14 @@ export const getPrediction = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    const id = req.params.id;
+    if (typeof id !== 'string' || !mongoose.Types.ObjectId.isValid(id)) {
+      next(createError('Invalid prediction ID.', 400, 'INVALID_ID'));
+      return;
+    }
+
     const prediction = await Prediction.findOne({
-      _id: req.params.id,
+      _id: id,
       userId: req.user!._id,
     }).populate('propertyId', 'title location askingPrice');
 
@@ -170,5 +209,3 @@ export const getPrediction = async (
     next(err);
   }
 };
-
-
