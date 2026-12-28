@@ -12,7 +12,9 @@ export type AuditAction =
   | 'PROPERTY_UNSAVED'
   | 'ADMIN_USER_UPDATED'
   | 'ADMIN_USER_DELETED'
-  | 'MODEL_STATUS_CHANGED';
+  | 'MODEL_STATUS_CHANGED'
+  | 'USER_DATA_EXPORT'
+  | 'USER_SELF_DELETE';
 
 export interface IAuditLog extends Document {
   userId?: mongoose.Types.ObjectId;
@@ -42,6 +44,8 @@ const auditLogSchema = new Schema<IAuditLog>(
         'ADMIN_USER_UPDATED',
         'ADMIN_USER_DELETED',
         'MODEL_STATUS_CHANGED',
+        'USER_DATA_EXPORT',
+        'USER_SELF_DELETE',
       ],
       required: true,
     },
