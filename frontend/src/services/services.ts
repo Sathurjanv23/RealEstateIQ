@@ -17,6 +17,7 @@ export const authService = {
 
 export const propertyService = {
   getAll: (params?: Record<string, unknown>) => api.get('/api/properties', { params }),
+  getMine: (params?: Record<string, unknown>) => api.get('/api/properties/mine', { params }),
   getOne: (id: string) => api.get(`/api/properties/${id}`),
   create: (data: Record<string, unknown>) => api.post('/api/properties', data),
   update: (id: string, data: Record<string, unknown>) => api.put(`/api/properties/${id}`, data),

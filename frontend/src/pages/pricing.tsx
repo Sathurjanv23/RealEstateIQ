@@ -27,17 +27,21 @@ interface Package {
 export default function PricingPage() {
   const router = useRouter();
   const { propertyId } = router.query;
-  const { user, isAuthenticated } = useAuth();
+  const { isAuthenticated } = useAuth();
 
   const [selectedPackage, setSelectedPackage] = useState<string>('featured_listing_30d');
   const [selectedPropertyId, setSelectedPropertyId] = useState<string>((propertyId as string) || '');
   const [phone, setPhone] = useState<string>('+94 ');
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
 
-  // Fetch user's active properties to boost
-  const { data: propsData } = useQuery({
+  // Fetch only the authenticated user's own properties to boost
+  const {
+    data: propsData,
+    isLoading: loadingProps,
+    isError: propsError,
+  } = useQuery({
     queryKey: ['myProperties'],
-    queryFn: () => propertyService.getAll({ limit: 50 }),
+    queryFn: () => propertyService.getMine({ limit: 50 }),
     enabled: isAuthenticated,
   });
 
@@ -274,10 +278,19 @@ export default function PricingPage() {
                   <label className="block text-xs font-bold uppercase tracking-wider text-neutral-300 mb-2">
                     Select Property to Boost
                   </label>
-                  {properties.length > 0 ? (
+                  {loadingProps ? (
+                    <div className="p-4 rounded-xl bg-white/5 border border-white/10 text-neutral-300 text-xs flex items-center gap-2">
+                      <Loader2 size={14} className="animate-spin" /> Loading your properties...
+                    </div>
+                  ) : propsError ? (
+                    <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-200 text-xs">
+                      Unable to load your properties right now. Please refresh and try again.
+                    </div>
+                  ) : properties.length > 0 ? (
                     <select
                       value={selectedPropertyId}
                       onChange={(e) => setSelectedPropertyId(e.target.value)}
+                      aria-label="Select property to boost"
                       className="input-field text-xs bg-[#070B12] text-white border-white/10 focus:border-[#DFBA73]"
                       required
                     >
@@ -316,8 +329,13 @@ export default function PricingPage() {
               <div className="pt-2">
                 <button
                   type="submit"
-                  disabled={isProcessing}
-                  className="w-full btn-primary py-3 text-sm font-bold flex items-center justify-center gap-2 shadow-xl shadow-[#DFBA73]/10"
+                  disabled={
+                    isProcessing ||
+                    (isAuthenticated &&
+                      selectedPackage.startsWith('featured_listing') &&
+                      !selectedPropertyId)
+                  }
+                  className="w-full btn-primary py-3 text-sm font-bold flex items-center justify-center gap-2 shadow-xl shadow-[#DFBA73]/10 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   {isProcessing ? (
                     <>
@@ -333,7 +351,7 @@ export default function PricingPage() {
 
               <div className="flex items-center justify-center gap-4 pt-2 text-[11px] text-neutral-400">
                 <span className="flex items-center gap-1">
-                  <ShieldCheck size={14} className="text-[#DFBA73]" /> 256-bit Bank Grade Encryption
+                  <ShieldCheck size={14} className="text-[#DFBA73]" /> Encrypted Checkout via PayHere
                 </span>
                 <span className="flex items-center gap-1">
                   <Star size={14} className="text-[#DFBA73]" /> Instant Real-time Activation

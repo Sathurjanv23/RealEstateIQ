@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { body } from 'express-validator';
 import {
   getProperties,
+  getMyProperties,
   getProperty,
   createProperty,
   updateProperty,
@@ -56,6 +57,7 @@ const propertyUpdateValidation = [
 ];
 
 router.get('/', getProperties);
+router.get('/mine', requireAuth, getMyProperties);
 router.get('/upload-status', getUploadStatus);
 router.get('/saved', requireAuth, getSavedProperties);
 router.post('/compare', requireAuth, [

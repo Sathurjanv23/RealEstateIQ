@@ -241,12 +241,12 @@ export async function generateValuationPDF(prediction: Prediction): Promise<void
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.setTextColor(23, 35, 28);
-  doc.text(`Algorithm: ${algorithm || 'Unavailable'}`, 18, finalY2 + 15);
-  doc.text(`Model Version: ${modelVersion || 'Unavailable'}`, 18, finalY2 + 19);
-  doc.text(metricsLine, 82, finalY2 + 15);
-  doc.text(coverageLine, 82, finalY2 + 19);
-  doc.text(`Dataset: ${datasetVersion || 'Unavailable'}`, 145, finalY2 + 15);
-  doc.text(`Report Date: ${issueDateStr}`, 145, finalY2 + 19);
+  doc.text(`Algorithm: ${algorithm || 'Unavailable'}`, 18, finalY2 + 15, { maxWidth: 60 });
+  doc.text(`Model Version: ${modelVersion || 'Unavailable'}`, 18, finalY2 + 19, { maxWidth: 60 });
+  doc.text(metricsLine, 82, finalY2 + 15, { maxWidth: 59 });
+  doc.text(coverageLine, 82, finalY2 + 19, { maxWidth: 59 });
+  doc.text(`Dataset: ${datasetVersion || 'Unavailable'}`, 145, finalY2 + 15, { maxWidth: 47 });
+  doc.text(`Report Date: ${issueDateStr}`, 145, finalY2 + 19, { maxWidth: 47 });
 
   // ── Official QR Code Verification Seal 📄 (SCAN TO VERIFY) ────────────────
   const qrSectionY = finalY2 + 25;
