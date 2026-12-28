@@ -140,6 +140,7 @@ propertySchema.pre('save', function () {
 
 // High-performance compound indexes for zero-lag queries under 10k users
 propertySchema.index({ status: 1, featured: -1, createdAt: -1 });
+propertySchema.index({ createdBy: 1, createdAt: -1 });
 propertySchema.index({ status: 1, location: 1, askingPrice: 1 });
 propertySchema.index({ status: 1, listingType: 1, askingPrice: 1 });
 propertySchema.index({ status: 1, district: 1, askingPrice: 1 });
