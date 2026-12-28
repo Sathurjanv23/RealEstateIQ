@@ -1,6 +1,19 @@
 import nodemailer, { Transporter } from 'nodemailer';
 import { logger } from '../utils/logger';
 
+export function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeSubject(value: string): string {
+  return value.replace(/[\r\n]+/g, ' ').trim();
+}
+
 interface InquiryEmailData {
   propertyName: string;
   propertyLocation?: string;
@@ -30,7 +43,7 @@ class EmailService {
         port,
         secure: port === 465, // true for SSL (465), false for TLS (587)
         auth: { user, pass },
-        tls: { rejectUnauthorized: false }, // allow self-signed in dev
+        tls: { rejectUnauthorized: process.env.SMTP_ALLOW_INSECURE_TLS !== 'true' },
       });
       const provider = host.includes('sendgrid') ? 'SendGrid' : 'Gmail/SMTP';
       logger.info(`EmailService: Configured via ${provider} (${host}:${port})`);
@@ -40,6 +53,14 @@ class EmailService {
   }
 
   async sendInquiryNotification(data: InquiryEmailData): Promise<boolean> {
+    const safePropertyName = escapeHtml(data.propertyName);
+    const safePropertyLocation = data.propertyLocation ? escapeHtml(data.propertyLocation) : undefined;
+    const safeInquirerName = escapeHtml(data.inquirerName);
+    const safeInquirerPhone = escapeHtml(data.inquirerPhone);
+    const safeInquirerEmail = data.inquirerEmail ? escapeHtml(data.inquirerEmail) : undefined;
+    const safePreferredDate = data.preferredDate ? escapeHtml(data.preferredDate) : undefined;
+    const safeMessage = data.message ? escapeHtml(data.message) : undefined;
+
     const htmlBody = `
       <div style="font-family: Arial, sans-serif; background: #0b0f19; color: #f8fafc; padding: 30px; border-radius: 12px; max-width: 600px; margin: 0 auto; border: 1px solid rgba(99,102,241,0.2);">
         <div style="text-align: center; margin-bottom: 24px;">
@@ -49,17 +70,17 @@ class EmailService {
 
         <div style="background: rgba(255,255,255,0.05); border-radius: 8px; padding: 20px; margin-bottom: 20px;">
           <h2 style="color: #ffffff; font-size: 18px; margin-top: 0; margin-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px;">Property Details</h2>
-          <p style="margin: 6px 0; color: #cbd5e1;"><strong>Property:</strong> ${data.propertyName}</p>
-          ${data.propertyLocation ? `<p style="margin: 6px 0; color: #cbd5e1;"><strong>Location:</strong> ${data.propertyLocation}</p>` : ''}
+          <p style="margin: 6px 0; color: #cbd5e1;"><strong>Property:</strong> ${safePropertyName}</p>
+          ${safePropertyLocation ? `<p style="margin: 6px 0; color: #cbd5e1;"><strong>Location:</strong> ${safePropertyLocation}</p>` : ''}
         </div>
 
         <div style="background: rgba(255,255,255,0.05); border-radius: 8px; padding: 20px; margin-bottom: 20px;">
           <h2 style="color: #ffffff; font-size: 18px; margin-top: 0; margin-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px;">Client Information</h2>
-          <p style="margin: 6px 0; color: #cbd5e1;"><strong>Name:</strong> ${data.inquirerName}</p>
-          <p style="margin: 6px 0; color: #cbd5e1;"><strong>Phone:</strong> <a href="tel:${data.inquirerPhone}" style="color: #818cf8;">${data.inquirerPhone}</a></p>
-          ${data.inquirerEmail ? `<p style="margin: 6px 0; color: #cbd5e1;"><strong>Email:</strong> <a href="mailto:${data.inquirerEmail}" style="color: #818cf8;">${data.inquirerEmail}</a></p>` : ''}
-          ${data.preferredDate ? `<p style="margin: 6px 0; color: #cbd5e1;"><strong>Preferred Date:</strong> ${data.preferredDate}</p>` : ''}
-          ${data.message ? `<p style="margin: 12px 0 6px; color: #cbd5e1;"><strong>Message:</strong></p><p style="margin: 0; padding: 10px; background: rgba(0,0,0,0.3); border-radius: 6px; color: #94a3b8; font-style: italic;">"${data.message}"</p>` : ''}
+          <p style="margin: 6px 0; color: #cbd5e1;"><strong>Name:</strong> ${safeInquirerName}</p>
+          <p style="margin: 6px 0; color: #cbd5e1;"><strong>Phone:</strong> <a href="tel:${safeInquirerPhone}" style="color: #818cf8;">${safeInquirerPhone}</a></p>
+          ${safeInquirerEmail ? `<p style="margin: 6px 0; color: #cbd5e1;"><strong>Email:</strong> <a href="mailto:${safeInquirerEmail}" style="color: #818cf8;">${safeInquirerEmail}</a></p>` : ''}
+          ${safePreferredDate ? `<p style="margin: 6px 0; color: #cbd5e1;"><strong>Preferred Date:</strong> ${safePreferredDate}</p>` : ''}
+          ${safeMessage ? `<p style="margin: 12px 0 6px; color: #cbd5e1;"><strong>Message:</strong></p><p style="margin: 0; padding: 10px; background: rgba(0,0,0,0.3); border-radius: 6px; color: #94a3b8; font-style: italic;">"${safeMessage}"</p>` : ''}
         </div>
 
         <p style="font-size: 12px; color: #64748b; text-align: center; margin-top: 24px;">
@@ -74,7 +95,7 @@ class EmailService {
         await this.transporter.sendMail({
           from: `"RealEstateIQ Notifications" <${process.env.SMTP_USER}>`,
           to: adminEmail,
-          subject: `[New Inquiry] ${data.inquirerName} for ${data.propertyName}`,
+          subject: sanitizeSubject(`[New Inquiry] ${data.inquirerName} for ${data.propertyName}`),
           html: htmlBody,
         });
 
@@ -83,12 +104,12 @@ class EmailService {
           await this.transporter.sendMail({
             from: `"RealEstateIQ Support" <${process.env.SMTP_USER}>`,
             to: data.inquirerEmail,
-            subject: `Viewing Confirmation Request: ${data.propertyName}`,
+            subject: sanitizeSubject(`Viewing Confirmation Request: ${data.propertyName}`),
             html: `
               <div style="font-family: Arial, sans-serif; background: #0b0f19; color: #f8fafc; padding: 24px; border-radius: 12px; max-width: 550px; margin: 0 auto;">
-                <h2 style="color: #818cf8;">Thank You, ${data.inquirerName}!</h2>
-                <p style="color: #cbd5e1;">We have received your viewing request for <strong>${data.propertyName}</strong>.</p>
-                <p style="color: #94a3b8; font-size: 14px;">An estate advisor will contact you at <strong>${data.inquirerPhone}</strong> to confirm your appointment.</p>
+                <h2 style="color: #818cf8;">Thank You, ${safeInquirerName}!</h2>
+                <p style="color: #cbd5e1;">We have received your viewing request for <strong>${safePropertyName}</strong>.</p>
+                <p style="color: #94a3b8; font-size: 14px;">An estate advisor will contact you at <strong>${safeInquirerPhone}</strong> to confirm your appointment.</p>
               </div>
             `,
           });
@@ -107,6 +128,9 @@ class EmailService {
   }
 
   async sendOtpEmail(email: string, otp: string, userName?: string): Promise<boolean> {
+    const safeUserName = userName ? escapeHtml(userName) : undefined;
+    const safeOtp = escapeHtml(otp);
+
     const htmlBody = `
       <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #0b0f19; color: #f8fafc; padding: 40px 20px; border-radius: 16px; max-width: 550px; margin: 0 auto; border: 1px solid rgba(99,102,241,0.25);">
         <div style="text-align: center; margin-bottom: 28px;">
@@ -119,11 +143,11 @@ class EmailService {
         <div style="background: rgba(255,255,255,0.04); border-radius: 12px; padding: 24px; text-align: center; border: 1px solid rgba(255,255,255,0.06);">
           <h2 style="color: #ffffff; font-size: 20px; margin: 0 0 12px;">Verify Your Email Address</h2>
           <p style="color: #cbd5e1; font-size: 14px; margin: 0 0 24px; line-height: 1.6;">
-            Hello${userName ? ` <strong>${userName}</strong>` : ''}, thank you for registering with RealEstateIQ! Use the verification code below to complete your account setup:
+            Hello${safeUserName ? ` <strong>${safeUserName}</strong>` : ''}, thank you for registering with RealEstateIQ! Use the verification code below to complete your account setup:
           </p>
 
           <div style="background: rgba(99,102,241,0.12); border: 2px dashed #6366f1; border-radius: 12px; padding: 18px 24px; display: inline-block; margin-bottom: 20px;">
-            <span style="font-family: monospace; font-size: 36px; font-weight: 900; letter-spacing: 8px; color: #818cf8;">${otp}</span>
+            <span style="font-family: monospace; font-size: 36px; font-weight: 900; letter-spacing: 8px; color: #818cf8;">${safeOtp}</span>
           </div>
 
           <p style="color: #94a3b8; font-size: 13px; margin: 0;">
@@ -144,13 +168,19 @@ class EmailService {
         await this.transporter.sendMail({
           from: `"RealEstateIQ Security" <${process.env.SMTP_USER}>`,
           to: email,
-          subject: `${otp} is your RealEstateIQ Verification Code`,
+          subject: sanitizeSubject(`${otp} is your RealEstateIQ Verification Code`),
           html: htmlBody,
         });
         logger.info(`EmailService: OTP verification email sent successfully to ${email}`);
         return true;
       } else {
-        logger.info(`[EMAIL LOG TRANSPORT] OTP for ${email}: ${otp}`);
+        if (process.env.NODE_ENV === 'production') {
+          logger.warn(
+            `[EMAIL LOG TRANSPORT] SMTP is not configured in production. OTP for ${email}: [REDACTED]`
+          );
+        } else {
+          logger.info(`[EMAIL LOG TRANSPORT] OTP for ${email}: ${otp}`);
+        }
         return true;
       }
     } catch (err: any) {

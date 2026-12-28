@@ -3,6 +3,7 @@ import mongoose, { Schema, Document } from 'mongoose';
 export interface IOtp extends Document {
   email: string;
   otp: string;
+  attempts: number;
   expiresAt: Date;
   createdAt: Date;
 }
@@ -19,6 +20,11 @@ const otpSchema = new Schema<IOtp>(
     otp: {
       type: String,
       required: true,
+    },
+    attempts: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
     expiresAt: {
       type: Date,
