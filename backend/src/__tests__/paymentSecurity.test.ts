@@ -6,6 +6,7 @@ import app from '../app';
 import { Payment } from '../models/Payment';
 import { Property } from '../models/Property';
 import { User } from '../models/User';
+import { logger } from '../utils/logger';
 
 const TEST_JWT_SECRET = 'test-jwt-secret-for-payment-security-suite';
 const TEST_MERCHANT_ID = '9990001';
@@ -25,6 +26,8 @@ interface MockPaymentDoc {
   paidAt?: Date;
   lastWebhookStatusCode?: string;
   webhookProcessedAt?: Date;
+  entitlementStatus?: 'pending' | 'processing' | 'granted' | 'failed';
+  entitlementGrantedAt?: Date;
   sandbox?: boolean;
   customerDetails: { name: string; email: string; phone?: string };
   metadata?: Record<string, unknown>;
@@ -199,7 +202,11 @@ describe('Payment security hardening (REIQ-026 / REIQ-027 / REIQ-020 / SEC-002..
     }) as unknown as typeof Payment.findOne);
 
     jest.spyOn(Payment, 'findOneAndUpdate').mockImplementation((async (
-      filter: { orderId?: string; status?: string | { $ne?: string } },
+      filter: {
+        orderId?: string;
+        status?: string | { $ne?: string };
+        entitlementStatus?: string | { $in?: string[] };
+      },
       update: { $set?: Record<string, unknown> }
     ) => {
       if (!filter.orderId) return null;
@@ -210,6 +217,16 @@ describe('Payment security hardening (REIQ-026 / REIQ-027 / REIQ-020 / SEC-002..
         return null;
       }
       if (typeof filter.status === 'object' && filter.status?.$ne && doc.status === filter.status.$ne) {
+        return null;
+      }
+      if (typeof filter.entitlementStatus === 'string' && doc.entitlementStatus !== filter.entitlementStatus) {
+        return null;
+      }
+      if (
+        typeof filter.entitlementStatus === 'object' &&
+        Array.isArray(filter.entitlementStatus?.$in) &&
+        (!doc.entitlementStatus || !filter.entitlementStatus.$in.includes(doc.entitlementStatus))
+      ) {
         return null;
       }
 
@@ -234,6 +251,8 @@ describe('Payment security hardening (REIQ-026 / REIQ-027 / REIQ-020 / SEC-002..
       expect(Payment.schema.path('paidAt')).toBeDefined();
       expect(Payment.schema.path('lastWebhookStatusCode')).toBeDefined();
       expect(Payment.schema.path('webhookProcessedAt')).toBeDefined();
+      expect(Payment.schema.path('entitlementStatus')).toBeDefined();
+      expect(Payment.schema.path('entitlementGrantedAt')).toBeDefined();
       expect(Payment.schema.path('sandbox')).toBeDefined();
     });
   });
@@ -305,6 +324,28 @@ describe('Payment security hardening (REIQ-026 / REIQ-027 / REIQ-020 / SEC-002..
       expect(res.status).toBe(403);
       expect(res.body.code).toBe('FORBIDDEN');
       expect(JSON.stringify(res.body)).not.toContain('Secret Colombo Penthouse');
+      expect(Payment.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects missing propertyId for featured_listing package with 400 PROPERTY_REQUIRED', async () => {
+      const res = await request(app)
+        .post('/api/payments/checkout')
+        .set('Authorization', `Bearer ${makeToken(ownerId)}`)
+        .send({ packageId: 'featured_listing_7d' });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('PROPERTY_REQUIRED');
+      expect(Payment.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects propertyId for non-boost agent_pro_monthly package with 400 INVALID_REQUEST', async () => {
+      const res = await request(app)
+        .post('/api/payments/checkout')
+        .set('Authorization', `Bearer ${makeToken(ownerId)}`)
+        .send({ packageId: 'agent_pro_monthly', propertyId: propertyId.toString() });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('INVALID_REQUEST');
       expect(Payment.create).not.toHaveBeenCalled();
     });
 
@@ -468,22 +509,76 @@ describe('Payment security hardening (REIQ-026 / REIQ-027 / REIQ-020 / SEC-002..
       expect(res.status).toBe(400);
     });
 
-    it('rejects webhook with invalid md5sig with 400', async () => {
+    it('rejects webhook with invalid, short, or non-hex md5sig with 400 without logging untrusted order_id', async () => {
       seedPendingBoost();
+      const infoSpy = jest.spyOn(logger, 'info');
+
+      for (const badSig of ['0'.repeat(32), 'ABCD', 'Z'.repeat(32), ` ${'0'.repeat(32)}`]) {
+        const res = await request(app)
+          .post('/api/payments/payhere-notify')
+          .type('form')
+          .send({
+            merchant_id: TEST_MERCHANT_ID,
+            order_id: orderId,
+            payhere_amount: '2500.00',
+            payhere_currency: 'LKR',
+            status_code: '2',
+            md5sig: badSig,
+          });
+        expect(res.status).toBe(400);
+      }
+
+      expect(infoSpy).not.toHaveBeenCalled();
+      expect(payments.get(orderId)?.status).toBe('pending');
+    });
+
+    it('rejects webhook with leading/trailing whitespace on signed fields with 400', async () => {
+      seedPendingBoost();
+      const sig = makePayHereMd5Sig({
+        merchant_id: TEST_MERCHANT_ID,
+        order_id: orderId,
+        payhere_amount: '2500.00',
+        payhere_currency: 'LKR',
+        status_code: '2',
+      });
       const res = await request(app)
         .post('/api/payments/payhere-notify')
         .type('form')
         .send({
           merchant_id: TEST_MERCHANT_ID,
-          order_id: orderId,
+          order_id: ` ${orderId} `,
           payhere_amount: '2500.00',
           payhere_currency: 'LKR',
           status_code: '2',
-          md5sig: '0'.repeat(32),
+          md5sig: sig,
         });
 
       expect(res.status).toBe(400);
       expect(payments.get(orderId)?.status).toBe('pending');
+    });
+
+    it('returns 404 when signed webhook references an unknown orderId', async () => {
+      const unknownOrderId = 'REQ_9999999999999_DEADBEEF0000';
+      const sig = makePayHereMd5Sig({
+        merchant_id: TEST_MERCHANT_ID,
+        order_id: unknownOrderId,
+        payhere_amount: '2500.00',
+        payhere_currency: 'LKR',
+        status_code: '2',
+      });
+      const res = await request(app)
+        .post('/api/payments/payhere-notify')
+        .type('form')
+        .send({
+          merchant_id: TEST_MERCHANT_ID,
+          order_id: unknownOrderId,
+          payhere_amount: '2500.00',
+          payhere_currency: 'LKR',
+          status_code: '2',
+          md5sig: sig,
+        });
+
+      expect(res.status).toBe(404);
     });
 
     it('rejects webhook with unrecognized status_code with 400 even when signed', async () => {
@@ -537,7 +632,7 @@ describe('Payment security hardening (REIQ-026 / REIQ-027 / REIQ-020 / SEC-002..
 
     it('rejects webhook with wrong amount or non-2-decimal format with 400', async () => {
       seedPendingBoost();
-      for (const badAmount of ['2499.00', '2500', '2500.0', 'abc']) {
+      for (const badAmount of ['2499.00', '2500.01', '2500.000', '2500', '2500.0', 'abc']) {
         const sig = makePayHereMd5Sig({
           merchant_id: TEST_MERCHANT_ID,
           order_id: orderId,
@@ -592,6 +687,8 @@ describe('Payment security hardening (REIQ-026 / REIQ-027 / REIQ-020 / SEC-002..
       expect(updatedPayment.payherePaymentId).toBe('PH-12345');
       expect(updatedPayment.paidAt).toBeInstanceOf(Date);
       expect(updatedPayment.lastWebhookStatusCode).toBe('2');
+      expect(updatedPayment.entitlementStatus).toBe('granted');
+      expect(updatedPayment.entitlementGrantedAt).toBeInstanceOf(Date);
 
       const updatedProperty = properties.get(propertyId.toString())!;
       expect(updatedProperty.featured).toBe(true);
@@ -631,6 +728,119 @@ describe('Payment security hardening (REIQ-026 / REIQ-027 / REIQ-020 / SEC-002..
       expect(upgradedUser.subscriptionExpiresAt!.getTime()).toBeGreaterThan(minExpiry);
     });
 
+    it('ignores propertyId on notify when packageType is agent_pro_monthly', async () => {
+      payments.set(orderId, {
+        _id: new mongoose.Types.ObjectId(),
+        userId: ownerId,
+        propertyId,
+        orderId,
+        amount: 15000,
+        currency: 'LKR',
+        packageType: 'agent_pro_monthly',
+        status: 'pending',
+        paymentMethod: 'PAYHERE',
+        customerDetails: { name: 'Alice Owner', email: 'owner@example.com' },
+      });
+      const sig = makePayHereMd5Sig({
+        merchant_id: TEST_MERCHANT_ID,
+        order_id: orderId,
+        payhere_amount: '15000.00',
+        payhere_currency: 'LKR',
+        status_code: '2',
+      });
+
+      const res = await request(app)
+        .post('/api/payments/payhere-notify')
+        .type('form')
+        .send({
+          merchant_id: TEST_MERCHANT_ID,
+          order_id: orderId,
+          payhere_amount: '15000.00',
+          payhere_currency: 'LKR',
+          status_code: '2',
+          md5sig: sig,
+        });
+
+      expect(res.status).toBe(200);
+      expect(Property.findByIdAndUpdate).not.toHaveBeenCalled();
+      expect(properties.get(propertyId.toString())?.featured).toBe(false);
+      expect(users.get(ownerId.toString())?.subscriptionTier).toBe('pro');
+      expect(payments.get(orderId)?.entitlementStatus).toBe('granted');
+    });
+
+    it('marks entitlementStatus failed on write error and grants entitlement cleanly on retry', async () => {
+      seedPendingBoost();
+      const sig = makePayHereMd5Sig({
+        merchant_id: TEST_MERCHANT_ID,
+        order_id: orderId,
+        payhere_amount: '2500.00',
+        payhere_currency: 'LKR',
+        status_code: '2',
+      });
+      const payload = {
+        merchant_id: TEST_MERCHANT_ID,
+        order_id: orderId,
+        payhere_amount: '2500.00',
+        payhere_currency: 'LKR',
+        status_code: '2',
+        payment_id: 'PH-RETRY-1',
+        md5sig: sig,
+      };
+
+      jest
+        .spyOn(Property, 'findByIdAndUpdate')
+        .mockRejectedValueOnce(new Error('Transient DB write failure'));
+
+      const firstRes = await request(app)
+        .post('/api/payments/payhere-notify')
+        .type('form')
+        .send(payload);
+
+      expect(firstRes.status).toBe(500);
+      expect(payments.get(orderId)?.status).toBe('completed');
+      expect(payments.get(orderId)?.entitlementStatus).toBe('failed');
+      expect(properties.get(propertyId.toString())?.featured).toBe(false);
+
+      // Retry automatically uses the default beforeEach mockImplementation
+      const retryRes = await request(app)
+        .post('/api/payments/payhere-notify')
+        .type('form')
+        .send(payload);
+
+      expect(retryRes.status).toBe(200);
+      expect(payments.get(orderId)?.entitlementStatus).toBe('granted');
+      expect(payments.get(orderId)?.entitlementGrantedAt).toBeInstanceOf(Date);
+      expect(properties.get(propertyId.toString())?.featured).toBe(true);
+    });
+
+    it('marks entitlementStatus failed when entitlement target entity no longer exists', async () => {
+      seedPendingBoost();
+      properties.delete(propertyId.toString());
+      const sig = makePayHereMd5Sig({
+        merchant_id: TEST_MERCHANT_ID,
+        order_id: orderId,
+        payhere_amount: '2500.00',
+        payhere_currency: 'LKR',
+        status_code: '2',
+      });
+
+      const res = await request(app)
+        .post('/api/payments/payhere-notify')
+        .type('form')
+        .send({
+          merchant_id: TEST_MERCHANT_ID,
+          order_id: orderId,
+          payhere_amount: '2500.00',
+          payhere_currency: 'LKR',
+          status_code: '2',
+          md5sig: sig,
+        });
+
+      expect(res.status).toBe(500);
+      expect(payments.get(orderId)?.status).toBe('completed');
+      expect(payments.get(orderId)?.entitlementStatus).toBe('failed');
+    });
+
     it('grants entitlement exactly once on duplicate and concurrent success replays', async () => {
       seedPendingBoost();
       const sig = makePayHereMd5Sig({
@@ -662,8 +872,9 @@ describe('Payment security hardening (REIQ-026 / REIQ-027 / REIQ-020 / SEC-002..
       expect(Property.findByIdAndUpdate).toHaveBeenCalledTimes(1);
     });
 
-    it('never downgrades a completed payment on out-of-order pending, cancelled, or failed webhooks', async () => {
+    it('never downgrades a completed payment on out-of-order pending, cancelled, failed, or chargeback webhooks and warns on -3', async () => {
       seedPendingBoost();
+      const warnSpy = jest.spyOn(logger, 'warn');
       const successSig = makePayHereMd5Sig({
         merchant_id: TEST_MERCHANT_ID,
         order_id: orderId,
@@ -699,6 +910,43 @@ describe('Payment security hardening (REIQ-026 / REIQ-027 / REIQ-020 / SEC-002..
         });
         expect(res.status).toBe(200);
         expect(payments.get(orderId)?.status).toBe('completed');
+      }
+
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('chargeback (-3)'));
+    });
+
+    it('does not overwrite cancelled or failed payments on late pending (0) webhook', async () => {
+      for (const initialStatus of ['cancelled', 'failed'] as const) {
+        const testOrderId = `REQ_LATE_PENDING_${initialStatus.toUpperCase()}`;
+        payments.set(testOrderId, {
+          _id: new mongoose.Types.ObjectId(),
+          userId: ownerId,
+          propertyId,
+          orderId: testOrderId,
+          amount: 2500,
+          currency: 'LKR',
+          packageType: 'featured_listing_7d',
+          status: initialStatus,
+          paymentMethod: 'PAYHERE',
+          customerDetails: { name: 'Alice Owner', email: 'owner@example.com' },
+        });
+        const sig = makePayHereMd5Sig({
+          merchant_id: TEST_MERCHANT_ID,
+          order_id: testOrderId,
+          payhere_amount: '2500.00',
+          payhere_currency: 'LKR',
+          status_code: '0',
+        });
+        const res = await request(app).post('/api/payments/payhere-notify').type('form').send({
+          merchant_id: TEST_MERCHANT_ID,
+          order_id: testOrderId,
+          payhere_amount: '2500.00',
+          payhere_currency: 'LKR',
+          status_code: '0',
+          md5sig: sig,
+        });
+        expect(res.status).toBe(200);
+        expect(payments.get(testOrderId)?.status).toBe(initialStatus);
       }
     });
 
@@ -739,6 +987,37 @@ describe('Payment security hardening (REIQ-026 / REIQ-027 / REIQ-020 / SEC-002..
       });
       expect(resFail.status).toBe(200);
       expect(payments.get(orderId)?.status).toBe('failed');
+
+      const chargebackOrderId = 'REQ_1700000000001_CHARGEBACK01';
+      payments.set(chargebackOrderId, {
+        _id: new mongoose.Types.ObjectId(),
+        userId: ownerId,
+        propertyId,
+        orderId: chargebackOrderId,
+        amount: 2500,
+        currency: 'LKR',
+        packageType: 'featured_listing_7d',
+        status: 'pending',
+        paymentMethod: 'PAYHERE',
+        customerDetails: { name: 'Alice Owner', email: 'owner@example.com' },
+      });
+      const cbSig = makePayHereMd5Sig({
+        merchant_id: TEST_MERCHANT_ID,
+        order_id: chargebackOrderId,
+        payhere_amount: '2500.00',
+        payhere_currency: 'LKR',
+        status_code: '-3',
+      });
+      const resCb = await request(app).post('/api/payments/payhere-notify').type('form').send({
+        merchant_id: TEST_MERCHANT_ID,
+        order_id: chargebackOrderId,
+        payhere_amount: '2500.00',
+        payhere_currency: 'LKR',
+        status_code: '-3',
+        md5sig: cbSig,
+      });
+      expect(resCb.status).toBe(200);
+      expect(payments.get(chargebackOrderId)?.status).toBe('failed');
     });
   });
 });

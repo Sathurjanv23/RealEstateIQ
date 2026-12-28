@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
-import { Payment, PackageType } from '../models/Payment';
+import { Payment, PackageType, IPayment } from '../models/Payment';
 import { Property } from '../models/Property';
 import { User } from '../models/User';
 import { AuthRequest } from '../middleware/auth';
@@ -102,6 +102,68 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+function isExactNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value === value.trim();
+}
+
+async function grantPaymentEntitlement(payment: IPayment, now: Date): Promise<boolean> {
+  const pkg = PRICING_PACKAGES.find((p) => p.id === payment.packageType);
+
+  // Guard boost entitlement by both packageType and propertyId to prevent double-entitlement.
+  if (payment.packageType.startsWith('featured_listing') && payment.propertyId) {
+    const durationDays = pkg?.durationDays || 7;
+    const existingProperty = await Property.findById(payment.propertyId);
+    if (!existingProperty) {
+      return false;
+    }
+    const existingExpiryMs =
+      existingProperty.featuredExpiresAt instanceof Date
+        ? existingProperty.featuredExpiresAt.getTime()
+        : 0;
+    const baseTimeMs = Math.max(now.getTime(), existingExpiryMs);
+    const expiresAt = new Date(baseTimeMs + durationDays * 24 * 60 * 60 * 1000);
+
+    const updatedProperty = await Property.findByIdAndUpdate(payment.propertyId, {
+      featured: true,
+      featuredExpiresAt: expiresAt,
+    });
+    if (!updatedProperty) {
+      return false;
+    }
+
+    logger.info(`Property ${payment.propertyId} boosted to Featured until ${expiresAt.toISOString()}`);
+    return true;
+  }
+
+  if (payment.packageType === 'agent_pro_monthly') {
+    const durationDays = pkg?.durationDays || 30;
+    const existingUser = await User.findById(payment.userId);
+    if (!existingUser) {
+      return false;
+    }
+    const existingSubExpiryMs =
+      existingUser.subscriptionExpiresAt instanceof Date
+        ? existingUser.subscriptionExpiresAt.getTime()
+        : 0;
+    const baseTimeMs = Math.max(now.getTime(), existingSubExpiryMs);
+    const subscriptionExpiresAt = new Date(baseTimeMs + durationDays * 24 * 60 * 60 * 1000);
+
+    const updatedUser = await User.findByIdAndUpdate(payment.userId, {
+      isVerifiedAgent: true,
+      subscriptionTier: 'pro',
+      subscriptionExpiresAt,
+    });
+    if (!updatedUser) {
+      return false;
+    }
+
+    logger.info(`User ${payment.userId} upgraded to Agent Pro until ${subscriptionExpiresAt.toISOString()}`);
+    return true;
+  }
+
+  return true;
+}
+
 function timingSafeStringEqual(a: string, b: string): boolean {
   const bufA = Buffer.from(a, 'utf8');
   const bufB = Buffer.from(b, 'utf8');
@@ -172,6 +234,11 @@ export const createCheckout = async (
 
     if (packageId.startsWith('featured_listing') && !propertyId) {
       next(createError('Property ID is required for a listing boost.', 400, 'PROPERTY_REQUIRED'));
+      return;
+    }
+
+    if (!packageId.startsWith('featured_listing') && propertyId !== undefined) {
+      next(createError('Property ID cannot be provided for this package.', 400, 'INVALID_REQUEST'));
       return;
     }
 
@@ -304,35 +371,27 @@ export const handlePayHereNotify = async (
     } = req.body ?? {};
 
     if (
-      !isNonEmptyString(merchant_id) ||
-      !isNonEmptyString(order_id) ||
-      !isNonEmptyString(payhere_amount) ||
-      !isNonEmptyString(payhere_currency) ||
-      !isNonEmptyString(status_code) ||
-      !isNonEmptyString(md5sig)
+      !isExactNonEmptyString(merchant_id) ||
+      !isExactNonEmptyString(order_id) ||
+      !isExactNonEmptyString(payhere_amount) ||
+      !isExactNonEmptyString(payhere_currency) ||
+      !isExactNonEmptyString(status_code) ||
+      !isExactNonEmptyString(md5sig)
     ) {
       res.status(400).send('Missing or malformed required parameters');
       return;
     }
 
-    const merchantId = merchant_id.trim();
-    const orderId = order_id.trim();
-    const payhereAmount = payhere_amount.trim();
-    const payhereCurrency = payhere_currency.trim();
-    const statusCode = status_code.trim();
-    const receivedSig = md5sig.trim().toUpperCase();
     const sanitizedPaymentId = isNonEmptyString(payment_id) ? payment_id.trim() : undefined;
 
-    logger.info(`Received PayHere notification for Order: ${orderId}, Status: ${statusCode}`);
-
-    if (merchantId !== config.merchantId) {
-      logger.warn(`PayHere merchant_id mismatch for Order ${orderId}`);
+    if (merchant_id !== config.merchantId) {
+      logger.warn('PayHere merchant_id mismatch');
       res.status(400).send('Invalid merchant ID');
       return;
     }
 
-    if (!MD5_HEX_REGEX.test(receivedSig)) {
-      logger.warn(`PayHere malformed signature for Order ${orderId}`);
+    if (!MD5_HEX_REGEX.test(md5sig)) {
+      logger.warn('PayHere malformed signature');
       res.status(400).send('Signature verification failed');
       return;
     }
@@ -344,42 +403,40 @@ export const handlePayHereNotify = async (
       .toUpperCase();
     const localHash = crypto
       .createHash('md5')
-      .update(`${merchantId}${orderId}${payhereAmount}${payhereCurrency}${statusCode}${secretHash}`)
+      .update(`${merchant_id}${order_id}${payhere_amount}${payhere_currency}${status_code}${secretHash}`)
       .digest('hex')
       .toUpperCase();
 
-    if (!timingSafeStringEqual(localHash, receivedSig)) {
-      logger.warn(`PayHere signature mismatch for Order ${orderId}`);
+    if (!timingSafeStringEqual(localHash, md5sig.toUpperCase())) {
+      logger.warn('PayHere signature verification failed');
       res.status(400).send('Signature verification failed');
       return;
     }
 
-    if (!ALLOWED_WEBHOOK_STATUS_CODES.has(statusCode)) {
-      logger.warn(`PayHere unrecognized status_code ${statusCode} for Order ${orderId}`);
+    logger.info(`Received PayHere notification for Order: ${order_id}, Status: ${status_code}`);
+
+    if (!ALLOWED_WEBHOOK_STATUS_CODES.has(status_code)) {
+      logger.warn(`PayHere unrecognized status_code ${status_code} for Order ${order_id}`);
       res.status(400).send('Invalid status code');
       return;
     }
 
-    const payment = await Payment.findOne({ orderId });
+    const payment = await Payment.findOne({ orderId: order_id });
     if (!payment) {
-      logger.warn(`Payment not found for orderId: ${orderId}`);
+      logger.warn(`Payment not found for orderId: ${order_id}`);
       res.status(404).send('Payment not found');
       return;
     }
 
-    if (payhereCurrency !== payment.currency) {
-      logger.warn(`PayHere currency mismatch for Order ${orderId}: expected ${payment.currency}, got ${payhereCurrency}`);
+    if (payhere_currency !== payment.currency) {
+      logger.warn(`PayHere currency mismatch for Order ${order_id}: expected ${payment.currency}, got ${payhere_currency}`);
       res.status(400).send('Currency mismatch');
       return;
     }
 
-    const parsedAmount = Number(payhereAmount);
-    if (
-      !TWO_DECIMAL_AMOUNT_REGEX.test(payhereAmount) ||
-      !Number.isFinite(parsedAmount) ||
-      Math.abs(parsedAmount - payment.amount) >= 0.005
-    ) {
-      logger.warn(`PayHere amount mismatch for Order ${orderId}: expected ${payment.amount}, got ${payhereAmount}`);
+    const expectedAmountStr = payment.amount.toFixed(2);
+    if (!TWO_DECIMAL_AMOUNT_REGEX.test(payhere_amount) || payhere_amount !== expectedAmountStr) {
+      logger.warn(`PayHere amount mismatch for Order ${order_id}: expected ${expectedAmountStr}, got ${payhere_amount}`);
       res.status(400).send('Amount mismatch');
       return;
     }
@@ -387,75 +444,102 @@ export const handlePayHereNotify = async (
     const now = new Date();
 
     // Status code 2 = Success in PayHere
-    if (statusCode === '2') {
-      // Atomic conditional transition: only ONE webhook call can move a payment into 'completed'.
-      const updatedPayment = await Payment.findOneAndUpdate(
-        { orderId, status: { $ne: 'completed' } },
+    if (status_code === '2') {
+      // Atomic conditional transition claiming entitlement processing:
+      // only ONE concurrent call can move a non-completed payment into completed/processing.
+      let claimedPayment = await Payment.findOneAndUpdate(
+        { orderId: order_id, status: { $ne: 'completed' } },
         {
           $set: {
             status: 'completed',
             ...(sanitizedPaymentId ? { payherePaymentId: sanitizedPaymentId } : {}),
             paidAt: now,
-            lastWebhookStatusCode: statusCode,
+            lastWebhookStatusCode: status_code,
             webhookProcessedAt: now,
+            entitlementStatus: 'processing',
           },
         },
         { new: true }
       );
 
-      if (!updatedPayment) {
-        logger.info(`Duplicate PayHere success notification ignored for Order ${orderId}`);
+      // Retry-safe claim for a previously completed payment whose entitlement grant failed or stayed pending.
+      if (!claimedPayment) {
+        claimedPayment = await Payment.findOneAndUpdate(
+          {
+            orderId: order_id,
+            status: 'completed',
+            entitlementStatus: { $in: ['pending', 'failed'] },
+          },
+          {
+            $set: {
+              entitlementStatus: 'processing',
+              ...(sanitizedPaymentId ? { payherePaymentId: sanitizedPaymentId } : {}),
+              lastWebhookStatusCode: status_code,
+              webhookProcessedAt: now,
+            },
+          },
+          { new: true }
+        );
+      }
+
+      if (!claimedPayment) {
+        logger.info(`Duplicate PayHere success notification ignored for Order ${order_id}`);
         res.status(200).send('OK');
         return;
       }
 
-      const pkg = PRICING_PACKAGES.find((p) => p.id === updatedPayment.packageType);
+      try {
+        const granted = await grantPaymentEntitlement(claimedPayment, now);
+        if (!granted) {
+          logger.error(`Entitlement target missing for completed Order ${order_id}; marking entitlementStatus=failed`);
+          await Payment.findOneAndUpdate(
+            { orderId: order_id, status: 'completed' },
+            {
+              $set: {
+                entitlementStatus: 'failed',
+                webhookProcessedAt: new Date(),
+              },
+            },
+            { new: true }
+          );
+          res.status(500).send('Entitlement target not found');
+          return;
+        }
 
-      // If featured listing, boost property and extend from max(now, existingFeaturedExpiresAt)
-      if (updatedPayment.propertyId) {
-        const durationDays = pkg?.durationDays || 7;
-        const existingProperty = await Property.findById(updatedPayment.propertyId);
-        const existingExpiryMs =
-          existingProperty?.featuredExpiresAt instanceof Date
-            ? existingProperty.featuredExpiresAt.getTime()
-            : 0;
-        const baseTimeMs = Math.max(now.getTime(), existingExpiryMs);
-        const expiresAt = new Date(baseTimeMs + durationDays * 24 * 60 * 60 * 1000);
-
-        await Property.findByIdAndUpdate(updatedPayment.propertyId, {
-          featured: true,
-          featuredExpiresAt: expiresAt,
-        });
-
-        logger.info(`Property ${updatedPayment.propertyId} boosted to Featured until ${expiresAt.toISOString()}`);
+        await Payment.findOneAndUpdate(
+          { orderId: order_id, status: 'completed' },
+          {
+            $set: {
+              entitlementStatus: 'granted',
+              entitlementGrantedAt: new Date(),
+              webhookProcessedAt: new Date(),
+            },
+          },
+          { new: true }
+        );
+      } catch (grantErr) {
+        logger.error(`Failed to grant entitlement for Order ${order_id}; marking entitlementStatus=failed`, grantErr);
+        await Payment.findOneAndUpdate(
+          { orderId: order_id, status: 'completed' },
+          {
+            $set: {
+              entitlementStatus: 'failed',
+              webhookProcessedAt: new Date(),
+            },
+          },
+          { new: true }
+        );
+        next(grantErr);
+        return;
       }
-
-      // If Agent Pro subscription, upgrade user and extend subscriptionExpiresAt
-      if (updatedPayment.packageType === 'agent_pro_monthly') {
-        const durationDays = pkg?.durationDays || 30;
-        const existingUser = await User.findById(updatedPayment.userId);
-        const existingSubExpiryMs =
-          existingUser?.subscriptionExpiresAt instanceof Date
-            ? existingUser.subscriptionExpiresAt.getTime()
-            : 0;
-        const baseTimeMs = Math.max(now.getTime(), existingSubExpiryMs);
-        const subscriptionExpiresAt = new Date(baseTimeMs + durationDays * 24 * 60 * 60 * 1000);
-
-        await User.findByIdAndUpdate(updatedPayment.userId, {
-          isVerifiedAgent: true,
-          subscriptionTier: 'pro',
-          subscriptionExpiresAt,
-        });
-        logger.info(`User ${updatedPayment.userId} upgraded to Agent Pro until ${subscriptionExpiresAt.toISOString()}`);
-      }
-    } else if (statusCode === '0') {
+    } else if (status_code === '0') {
       // Only update metadata when still pending — never downgrade completed/failed/cancelled.
       await Payment.findOneAndUpdate(
-        { orderId, status: 'pending' },
+        { orderId: order_id, status: 'pending' },
         {
           $set: {
             ...(sanitizedPaymentId ? { payherePaymentId: sanitizedPaymentId } : {}),
-            lastWebhookStatusCode: statusCode,
+            lastWebhookStatusCode: status_code,
             webhookProcessedAt: now,
           },
         },
@@ -463,19 +547,23 @@ export const handlePayHereNotify = async (
       );
     } else {
       // Status codes -1 (cancelled), -2 (failed), -3 (charged back): never overwrite completed.
-      const terminalStatus = statusCode === '-1' ? 'cancelled' : 'failed';
-      await Payment.findOneAndUpdate(
-        { orderId, status: { $ne: 'completed' } },
+      const terminalStatus = status_code === '-1' ? 'cancelled' : 'failed';
+      const updatedPayment = await Payment.findOneAndUpdate(
+        { orderId: order_id, status: { $ne: 'completed' } },
         {
           $set: {
             status: terminalStatus,
             ...(sanitizedPaymentId ? { payherePaymentId: sanitizedPaymentId } : {}),
-            lastWebhookStatusCode: statusCode,
+            lastWebhookStatusCode: status_code,
             webhookProcessedAt: now,
           },
         },
         { new: true }
       );
+
+      if (!updatedPayment && status_code === '-3') {
+        logger.warn(`PayHere chargeback (-3) received for already-completed Order ${order_id}; manual review required`);
+      }
     }
 
     res.status(200).send('OK');
