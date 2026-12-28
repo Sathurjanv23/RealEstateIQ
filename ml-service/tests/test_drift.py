@@ -1,9 +1,17 @@
 """Unit tests for offline feature drift detection (REIQ-066)."""
 
+import os
+import sys
+
 import pandas as pd
 import pytest
 
-from training.check_drift import compute_numeric_drift
+# Ensure ml-service root is in sys.path (matching ci.yml `pytest tests/ -v`)
+ML_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ML_ROOT not in sys.path:
+    sys.path.insert(0, ML_ROOT)
+
+from training.check_drift import compute_numeric_drift  # noqa: E402
 
 
 def _make_df(area_offset: float = 0.0) -> pd.DataFrame:
