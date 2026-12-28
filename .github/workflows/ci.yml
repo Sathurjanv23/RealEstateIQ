@@ -5,10 +5,6 @@ on:
     branches:
       - main
       - dev
-      - 'feat/**'
-      - 'fix/**'
-      - 'ci/**'
-      - 'chore/**'
       - 'release/**'
   pull_request:
     branches:
