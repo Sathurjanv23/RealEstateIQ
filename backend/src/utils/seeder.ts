@@ -5,7 +5,7 @@ import { User } from '../models/User';
 import { Property } from '../models/Property';
 import { MlModel } from '../models/MlModel';
 import { Dataset } from '../models/Dataset';
-import { validateSeedEnvironment } from '../config/env';
+import { validateSeedEnvironment, resolveSeedPasswords } from '../config/env';
 import { logger } from '../utils/logger';
 
 const MONGO_URI = process.env.MONGODB_URI || process.env.MONGO_URI || 'mongodb://localhost:27017/realestate_iq';
@@ -177,11 +177,21 @@ async function seed() {
     });
     logger.info('Connected to MongoDB for seeding...');
 
-    // Create admin + demo user (override via SEED_ADMIN_PASSWORD / SEED_USER_PASSWORD in non-prod)
-    const adminPassword = process.env.SEED_ADMIN_PASSWORD || 'Admin@123456';
-    const userPassword = process.env.SEED_USER_PASSWORD || 'User@123456';
-    const adminHash = await bcrypt.hash(adminPassword, 12);
-    const userHash = await bcrypt.hash(userPassword, 12);
+    const seedCheck = validateSeedEnvironment(process.env);
+    if (!seedCheck.allowed) {
+      logger.error(`Seeding aborted: ${seedCheck.reason}`);
+      process.exit(1);
+    }
+
+    const passwordCheck = resolveSeedPasswords(process.env);
+    if (!passwordCheck.allowed || !passwordCheck.adminPassword || !passwordCheck.userPassword) {
+      logger.error(`Seeding aborted: ${passwordCheck.reason}`);
+      process.exit(1);
+    }
+
+    // Create admin + demo user (never hardcode reusable defaults outside test mode)
+    const adminHash = await bcrypt.hash(passwordCheck.adminPassword, 12);
+    const userHash = await bcrypt.hash(passwordCheck.userPassword, 12);
 
     let adminUser = await User.findOne({ email: 'admin@realestate-iq.com' });
     if (!adminUser) {
@@ -215,63 +225,61 @@ async function seed() {
     }
     logger.info(`Properties seeded (${seedProperties.length} items with authentic LKR prices).`);
 
-    // Seed active ML model metadata matching the newly trained model
+    // Seed active ML model metadata matching committed GB-v2.0 artifacts
     await MlModel.findOneAndUpdate(
-      { version: 'GB-v1.0' },
+      { version: 'GB-v2.0' },
       {
         $set: {
           modelName: 'GradientBoostingRegressor',
-          version: 'GB-v1.0',
+          version: 'GB-v2.0',
           algorithm: 'GradientBoostingRegressor',
-          mae: 13107389,
-          rmse: 28877759,
-          r2: 0.366,
-          cvR2Mean: 0.4089,
-          cvR2Std: 0.0363,
+          mae: 10313048.34,
+          rmse: 23678058.67,
+          r2: 0.4405,
+          cvR2Mean: 0.4242,
+          cvR2Std: 0.0225,
           features: ['area', 'bedrooms', 'bathrooms', 'house_age', 'parking', 'location'],
           featureImportance: {
-            area: 0.7466,
-            bathrooms: 0.1627,
-            location_Negombo: 0.0404,
-            bedrooms: 0.0320,
-            house_age: 0.0073,
-            location_Kandy: 0.0058,
-            location_Galle: 0.0037,
-            parking: 0.0015,
+            area: 0.549909,
+            bathrooms: 0.32208,
+            district_rate: 0.035805,
+            bedrooms: 0.029463,
+            house_age: 0.024816,
+            parking: 0.007473,
           },
-          datasetVersion: 'v3.0-authentic-sl-real-estate-14937rows',
+          datasetVersion: 'v4.1-authentic-sl-23-districts-13399rows',
           trainingDate: new Date(),
           status: 'production',
-          modelFile: 'pipeline_gb_v1.0.joblib',
-          trainSize: 9328,
-          testSize: 2332,
+          modelFile: 'pipeline_gb_v2.0.joblib',
+          trainSize: 10719,
+          testSize: 2680,
         },
       },
       { upsert: true, new: true }
     );
-    logger.info('ML model metadata seeded (GB-v1.0 on 14,833 authentic records).');
+    logger.info('ML model metadata seeded (GB-v2.0 on 13,399 deduplicated records).');
 
-    // Seed dataset metadata
+    // Seed dataset metadata with honest provenance disclosure
     await Dataset.findOneAndUpdate(
-      { version: 'v3.0-authentic-sl-real-estate-14937rows' },
+      { version: 'v4.1-authentic-sl-23-districts-13399rows' },
       {
         $set: {
-          datasetName: 'Authentic Sri Lanka Real Estate Market Listings (14,833 Records)',
-          version: 'v3.0-authentic-sl-real-estate-14937rows',
-          rowCount: 14833,
+          datasetName: 'Sri Lanka Real Estate Market Listings (13,399 Deduplicated Records)',
+          version: 'v4.1-authentic-sl-23-districts-13399rows',
+          rowCount: 13399,
           featureCount: 6,
           features: ['area', 'bedrooms', 'bathrooms', 'location', 'house_age', 'parking'],
           targetColumn: 'price',
           missingValueSummary: {},
           trainingDate: new Date(),
-          modelVersion: 'GB-v1.0',
+          modelVersion: 'GB-v2.0',
           notes:
-            '100% Authentic, real-world Sri Lankan property market listings scraped from verified real estate portals. Covers Colombo, Negombo, Galle, Kandy, Gampaha and 99 towns across Sri Lanka.',
+            'Deduplicated from 14,833 raw rows (1,434 exact duplicates removed). Note: parking and house_age columns are synthetically derived in fetch_real_dataset.py; commercial license verification pending (see docs/ml/dataset-provenance.md).',
         },
       },
       { upsert: true, new: true }
     );
-    logger.info('Dataset metadata seeded (v3.0-authentic-sl-real-estate-14937rows).');
+    logger.info('Dataset metadata seeded (v4.1-authentic-sl-23-districts-13399rows).');
 
     logger.info('Seeding complete.');
     process.exit(0);

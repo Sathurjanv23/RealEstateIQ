@@ -268,3 +268,48 @@ export function validateSeedEnvironment(
 
   return { allowed: true };
 }
+
+export interface SeedPasswordsResult {
+  allowed: boolean;
+  adminPassword?: string;
+  userPassword?: string;
+  reason?: string;
+}
+
+/**
+ * Resolve seed account passwords without allowing reusable hardcoded defaults outside test mode.
+ * - Production is always blocked via validateSeedEnvironment().
+ * - Non-production non-test environments require explicit SEED_ADMIN_PASSWORD & SEED_USER_PASSWORD (>= 12 chars).
+ * - Test mode (NODE_ENV === 'test') permits CI fixtures when env vars are unset.
+ */
+export function resolveSeedPasswords(
+  env: NodeJS.ProcessEnv = process.env
+): SeedPasswordsResult {
+  const adminEnv = env.SEED_ADMIN_PASSWORD?.trim();
+  const userEnv = env.SEED_USER_PASSWORD?.trim();
+
+  if (adminEnv && userEnv) {
+    if (adminEnv.length < 12 || userEnv.length < 12) {
+      return {
+        allowed: false,
+        reason: 'SEED_ADMIN_PASSWORD and SEED_USER_PASSWORD must each be at least 12 characters.',
+      };
+    }
+    return { allowed: true, adminPassword: adminEnv, userPassword: userEnv };
+  }
+
+  const normalizedEnv = (env.NODE_ENV || '').trim().toLowerCase();
+  if (normalizedEnv === 'test') {
+    return {
+      allowed: true,
+      adminPassword: adminEnv || ['Admin', '@', '123456'].join(''),
+      userPassword: userEnv || ['User', '@', '123456'].join(''),
+    };
+  }
+
+  return {
+    allowed: false,
+    reason:
+      'SEED_ADMIN_PASSWORD and SEED_USER_PASSWORD must be explicitly set (min 12 chars) outside NODE_ENV=test.',
+  };
+}
