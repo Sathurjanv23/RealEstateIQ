@@ -23,12 +23,13 @@ Apply to both `main` and `dev`:
 - Disallow force pushes and deletions.
 - Enforce rules for administrators on `main` (recommended once CI gates are stable).
 
-### Required Status Check Names (register after CI workflow runs on `dev`)
+### Required Status Check Names (register after first runs on `dev`)
 - `Backend Build & Test Suite`
 - `ML Service Test Suite`
 - `Frontend Typecheck & Build`
-- `Security Audit & Secret Scan`
 - `Docker Compose Validation`
+- `Secret Pattern Check`
+- `Dependency Vulnerability Audit`
 
 ## Governance Note
 All ownership references belong to **Sathurjan** (`Sathurjanv23`). No automated merge or unattended production deployment is permitted.
