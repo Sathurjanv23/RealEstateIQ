@@ -1,14 +1,34 @@
 import mongoose from 'mongoose';
 import { logger } from '../utils/logger';
 
-const MONGO_URI = process.env.MONGODB_URI || process.env.MONGO_URI || 'mongodb://localhost:27017/realestate_iq';
+export function resolveMongoConfig(env: NodeJS.ProcessEnv = process.env): {
+  uri: string;
+  dbName?: string;
+} {
+  const uri = env.MONGODB_URI || env.MONGO_URI || 'mongodb://localhost:27017/realestate_iq';
+  const explicitDb = env.MONGODB_DB_NAME?.trim();
+  if (explicitDb) {
+    return { uri, dbName: explicitDb };
+  }
+
+  // Respect an explicit database name in the connection URI (e.g. staging/test DBs)
+  const withoutScheme = uri.replace(/^mongodb(\+srv)?:\/\//, '');
+  const slashIdx = withoutScheme.indexOf('/');
+  const afterSlash = slashIdx === -1 ? '' : withoutScheme.slice(slashIdx + 1).split('?')[0];
+  if (afterSlash && afterSlash.trim().length > 0) {
+    return { uri };
+  }
+
+  return { uri, dbName: 'realestate_iq' };
+}
 
 export async function connectDB(): Promise<void> {
+  const { uri, dbName } = resolveMongoConfig();
   try {
-    await mongoose.connect(MONGO_URI, {
-      dbName: 'realestate_iq',
-      maxPoolSize: 50, // Connection pool: handles up to 50 concurrent DB operations
-      minPoolSize: 10,  // Pre-warmed pool for immediate response without cold starts
+    await mongoose.connect(uri, {
+      ...(dbName ? { dbName } : {}),
+      maxPoolSize: 50,
+      minPoolSize: 10,
       serverSelectionTimeoutMS: 5000,
       socketTimeoutMS: 45000,
       maxIdleTimeMS: 30000,
@@ -21,6 +41,12 @@ export async function connectDB(): Promise<void> {
     } else {
       throw error;
     }
+  }
+}
+
+export async function disconnectDB(): Promise<void> {
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.disconnect();
   }
 }
 
