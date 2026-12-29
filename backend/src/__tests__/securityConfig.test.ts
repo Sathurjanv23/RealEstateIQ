@@ -239,6 +239,22 @@ describe('requireAuth middleware hardening', () => {
     jest.restoreAllMocks();
   });
 
+  it('rejects malformed Bearer authorization headers with extra tokens', async () => {
+    const req = {
+      headers: { authorization: 'Bearer tok1 extra' },
+    } as AuthRequest;
+    const res = createMockResponse();
+    const next = jest.fn() as NextFunction;
+
+    await requireAuth(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ success: false, code: 'AUTH_REQUIRED' })
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
   it('returns 500 when JWT_SECRET is missing', async () => {
     delete process.env.JWT_SECRET;
     const req = {

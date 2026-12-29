@@ -167,8 +167,8 @@ export async function callMlPredict(input: MlPredictInput): Promise<MlPredictRes
 
 export async function checkMlHealth(): Promise<boolean> {
   try {
-    const resp = await mlClient.get('/health', { timeout: 5000 });
-    return resp.data?.model_loaded === true;
+    const resp = await mlClient.get('/ready', { timeout: 5000 });
+    return resp.status === 200 && resp.data?.model_loaded === true;
   } catch {
     return false;
   }
