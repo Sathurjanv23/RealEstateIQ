@@ -10,6 +10,7 @@ export interface IUser extends Document {
   googleId?: string;
   avatar?: string;
   role: UserRole;
+  emailVerified?: boolean;
   isVerifiedAgent?: boolean;
   subscriptionTier?: 'free' | 'pro';
   subscriptionExpiresAt?: Date;
@@ -55,6 +56,10 @@ const userSchema = new Schema<IUser>(
       type: String,
       enum: ['USER', 'ADMIN'],
       default: 'USER',
+    },
+    emailVerified: {
+      type: Boolean,
+      default: false,
     },
     isVerifiedAgent: {
       type: Boolean,

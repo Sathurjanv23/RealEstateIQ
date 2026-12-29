@@ -412,6 +412,57 @@ describe('Auth Security Hardening (Offline Unit Tests)', () => {
       expect(next.mock.calls[0][0].code).toBe('UNVERIFIED_GOOGLE_EMAIL');
     });
 
+    it('googleAuth blocks silent linking to an unverified local password account (409)', async () => {
+      jest.spyOn(OAuth2Client.prototype, 'verifyIdToken').mockImplementation(
+        (() =>
+          Promise.resolve({
+            getPayload: () => ({
+              sub: 'g-victim',
+              email: 'victim@example.com',
+              email_verified: true,
+              name: 'Victim',
+            }),
+          })) as any
+      );
+      const saveSpy = jest.fn();
+      jest.spyOn(User, 'findOne').mockResolvedValue({
+        _id: 'u-victim',
+        email: 'victim@example.com',
+        role: 'USER',
+        emailVerified: false,
+        save: saveSpy,
+      } as any);
+
+      const req: any = { body: { credential: 'valid.id.token' }, ip: '127.0.0.1' };
+      const res = createMockRes();
+      const next = jest.fn();
+
+      await googleAuth(req, res, next);
+
+      expect(saveSpy).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(next.mock.calls[0][0].statusCode).toBe(409);
+      expect(next.mock.calls[0][0].code).toBe('UNVERIFIED_EMAIL_ACCOUNT_EXISTS');
+    });
+
+    it('register rejects unverified signup in production (403 EMAIL_OTP_REQUIRED)', async () => {
+      process.env.NODE_ENV = 'production';
+      const createSpy = jest.spyOn(User, 'create');
+      const req: any = {
+        body: { name: 'Prod User', email: 'prod@example.com', password: 'Password@123' },
+        ip: '127.0.0.1',
+      };
+      const res = createMockRes();
+      const next = jest.fn();
+
+      await register(req, res, next);
+
+      expect(createSpy).not.toHaveBeenCalled();
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(next.mock.calls[0][0].statusCode).toBe(403);
+      expect(next.mock.calls[0][0].code).toBe('EMAIL_OTP_REQUIRED');
+    });
+
     it('googleAuth does not leak internal error details on verifyIdToken or fetch failure', async () => {
       const secretErrMsg = 'INTERNAL_SECRET_DIAGNOSTIC_12345';
       jest
