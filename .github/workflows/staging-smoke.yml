@@ -1,0 +1,70 @@
+name: Staging Smoke Verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      frontend_url:
+        description: 'Staging Frontend URL (never production)'
+        required: true
+        type: string
+      backend_url:
+        description: 'Staging Backend API URL (never production)'
+        required: true
+        type: string
+      ml_url:
+        description: 'Staging ML Service URL (never production)'
+        required: true
+        type: string
+      run_load_check:
+        description: 'Run bounded read-only health load check (<= 50 reqs)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  staging-smoke:
+    name: Staging Smoke Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Validate Staging URLs Are Not Empty
+        env:
+          FRONTEND_URL: ${{ inputs.frontend_url }}
+          BACKEND_URL: ${{ inputs.backend_url }}
+          ML_URL: ${{ inputs.ml_url }}
+        run: |
+          if [[ -z "$FRONTEND_URL" || -z "$BACKEND_URL" || -z "$ML_URL" ]]; then
+            echo "All staging URLs are required."
+            exit 1
+          fi
+          case "$BACKEND_URL" in
+            *realestateiq-1.onrender.com*)
+              echo "Refusing to run staging smoke check against production backend URL."
+              exit 1
+              ;;
+          esac
+
+      - name: Run Smoke Check Script
+        env:
+          FRONTEND_URL: ${{ inputs.frontend_url }}
+          BACKEND_URL: ${{ inputs.backend_url }}
+          ML_URL: ${{ inputs.ml_url }}
+        run: bash scripts/ops/smoke-check.sh
+
+      - name: Optional Bounded Staging Health Load Check
+        if: ${{ inputs.run_load_check == true }}
+        env:
+          BACKEND_URL: ${{ inputs.backend_url }}
+        run: |
+          node scripts/ops/load-test.mjs --url "${BACKEND_URL%/}/api/health" --requests 50 --concurrency 5 --allow-staging
