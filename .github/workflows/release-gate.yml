@@ -1,0 +1,39 @@
+name: Production Release Gate Check
+
+on:
+  workflow_dispatch:
+    inputs:
+      owner_approved:
+        description: 'Confirm Sathurjan explicitly approved this release candidate'
+        required: true
+        type: boolean
+      release_version:
+        description: 'Release tag/version identifier (e.g. v1.0.0-rc1)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify-release-gate:
+    name: Verify Release Candidate Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Refuse Unapproved Release Gate Execution
+        env:
+          APPROVED: ${{ inputs.owner_approved }}
+          RELEASE_REF: ${{ github.ref }}
+          VERSION: ${{ inputs.release_version }}
+        run: |
+          if [[ "$APPROVED" != "true" ]]; then
+            echo "ERROR: Explicit owner approval by Sathurjan is required."
+            exit 1
+          fi
+          if [[ "$RELEASE_REF" != "refs/heads/main" && "$RELEASE_REF" != refs/heads/release/* && "$RELEASE_REF" != refs/tags/* ]]; then
+            echo "ERROR: Release gate may only run from main, release/*, or a tag (got $RELEASE_REF)."
+            exit 1
+          fi
+          echo "Release gate recorded for $VERSION on $RELEASE_REF (no automatic production deploy performed)."
+          echo "Verify docs/ops/runbook.md, docs/acceptance/payhere-sandbox-checklist.md, and docs/ml/dataset-provenance.md prior to deployment."
