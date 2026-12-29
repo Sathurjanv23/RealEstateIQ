@@ -278,6 +278,17 @@ export const createCheckout = async (
         return;
       }
 
+      if (property.status === 'sold' || property.status === 'rejected') {
+        next(
+          createError(
+            'Only active or pending properties can be boosted.',
+            400,
+            'PROPERTY_NOT_BOOSTABLE'
+          )
+        );
+        return;
+      }
+
       const isOwner = property.createdBy.toString() === req.user!._id.toString();
       const isAdmin = req.user!.role === 'ADMIN';
       if (!isOwner && !isAdmin) {
@@ -482,7 +493,10 @@ export const handlePayHereNotify = async (
               { entitlementStatus: { $in: ['pending', 'failed'] } },
               {
                 entitlementStatus: 'processing',
-                entitlementClaimedAt: { $lt: staleBefore },
+                $or: [
+                  { entitlementClaimedAt: { $lt: staleBefore } },
+                  { entitlementClaimedAt: null },
+                ],
               },
             ],
           },

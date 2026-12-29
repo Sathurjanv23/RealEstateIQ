@@ -47,7 +47,13 @@ const isValidImageUrl = (value: unknown): boolean => {
   if (typeof value !== 'string') return false;
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > 1000) return false;
-  if (trimmed.startsWith('/uploads/')) return !trimmed.includes('..');
+  if (trimmed.startsWith('/uploads/')) {
+    return (
+      !trimmed.includes('..') &&
+      !trimmed.includes('\\') &&
+      !/%2e%2e/i.test(trimmed)
+    );
+  }
   try {
     const parsed = new URL(trimmed);
     const isProd = (process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
@@ -65,7 +71,10 @@ const pickAllowedPropertyFields = (body: unknown): Record<string, unknown> => {
     if (Object.prototype.hasOwnProperty.call(record, field) && record[field] !== undefined) {
       if (field === 'images') {
         if (Array.isArray(record.images)) {
-          picked.images = record.images.slice(0, 20).filter(isValidImageUrl);
+          picked.images = record.images
+            .slice(0, 20)
+            .filter(isValidImageUrl)
+            .map((url) => (url as string).trim());
         }
         continue;
       }
