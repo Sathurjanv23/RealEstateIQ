@@ -107,11 +107,15 @@ describe('ML Client Resilience (REIQ-065)', () => {
   });
 
   describe('checkMlHealth', () => {
-    it('returns true only when model_loaded is strictly true', async () => {
-      mockGet.mockResolvedValueOnce({ data: { model_loaded: true } });
+    it('returns true only when /ready returns 200 and model_loaded is strictly true', async () => {
+      mockGet.mockResolvedValueOnce({ status: 200, data: { model_loaded: true } });
       await expect(checkMlHealth()).resolves.toBe(true);
+      expect(mockGet).toHaveBeenCalledWith('/ready', { timeout: 5000 });
 
-      mockGet.mockResolvedValueOnce({ data: { model_loaded: false } });
+      mockGet.mockResolvedValueOnce({ status: 200, data: { model_loaded: false } });
+      await expect(checkMlHealth()).resolves.toBe(false);
+
+      mockGet.mockResolvedValueOnce({ status: 503, data: { model_loaded: true } });
       await expect(checkMlHealth()).resolves.toBe(false);
 
       mockGet.mockRejectedValueOnce(new Error('network error'));

@@ -19,7 +19,8 @@ export const requireAuth = async (
 ): Promise<void> => {
   try {
     const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    const match = typeof authHeader === 'string' ? /^Bearer\s+(\S+)$/.exec(authHeader) : null;
+    if (!match) {
       res.status(401).json({
         success: false,
         message: 'Authentication required. Provide a Bearer token.',
@@ -28,7 +29,7 @@ export const requireAuth = async (
       return;
     }
 
-    const token = authHeader.split(' ')[1];
+    const token = match[1];
     const jwtSecret = process.env.JWT_SECRET;
     const secretValidation = validateJwtSecret(jwtSecret, process.env.NODE_ENV);
 
