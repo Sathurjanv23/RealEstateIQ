@@ -31,7 +31,9 @@ if (
   (process.env.NODE_ENV || '').trim().toLowerCase() === 'production' ||
   process.env.RENDER === 'true'
 ) {
-  app.set('trust proxy', Number.parseInt(process.env.TRUST_PROXY_HOPS || '1', 10) || 1);
+  const rawHops = Number.parseInt(process.env.TRUST_PROXY_HOPS ?? '1', 10);
+  const proxyHops = Number.isInteger(rawHops) && rawHops >= 0 ? rawHops : 1;
+  app.set('trust proxy', proxyHops);
 }
 
 // ── Security middleware ──────────────────────────────────────────────────────

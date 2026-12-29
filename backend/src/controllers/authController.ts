@@ -22,8 +22,12 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
 const MAX_OTP_ATTEMPTS = 5;
 
 export function hashOtp(email: string, otp: string): string {
+  const secret = (process.env.OTP_HMAC_SECRET || process.env.JWT_SECRET || '').trim();
+  if (!secret) {
+    throw new Error('OTP_HMAC_SECRET or JWT_SECRET must be configured.');
+  }
   const normalizedEmail = email.toLowerCase().trim();
-  return crypto.createHash('sha256').update(`${normalizedEmail}:${otp}`).digest('hex');
+  return crypto.createHmac('sha256', secret).update(`${normalizedEmail}:${otp}`).digest('hex');
 }
 
 function timingSafeEqualStr(a: string, b: string): boolean {
@@ -430,14 +434,15 @@ export const googleAuth = async (
     if (validAccessToken) {
       try {
         const tokenInfoRes = await fetch(
-          `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(validAccessToken)}`
+          `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(validAccessToken)}`,
+          { signal: AbortSignal.timeout(10000) }
         );
         if (!tokenInfoRes.ok) {
           next(createError('Invalid or expired Google access token.', 401, 'INVALID_GOOGLE_TOKEN'));
           return;
         }
         const tokenInfo = (await tokenInfoRes.json()) as Record<string, unknown>;
-        if (tokenInfo.aud !== clientId && tokenInfo.azp !== clientId) {
+        if (tokenInfo.aud !== clientId) {
           logger.warn('Google access token audience mismatch.');
           next(
             createError(
@@ -451,6 +456,7 @@ export const googleAuth = async (
 
         const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
           headers: { Authorization: `Bearer ${validAccessToken}` },
+          signal: AbortSignal.timeout(10000),
         });
         if (!userInfoRes.ok) {
           next(createError('Failed to verify Google access token.', 401, 'INVALID_GOOGLE_TOKEN'));
