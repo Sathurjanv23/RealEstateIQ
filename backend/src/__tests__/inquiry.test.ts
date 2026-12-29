@@ -3,6 +3,7 @@ import request from 'supertest';
 import app from '../app';
 import { connectDB } from '../config/database';
 import { Inquiry } from '../models/Inquiry';
+import { Property } from '../models/Property';
 import { User } from '../models/User';
 
 describe('Inquiry Endpoints', () => {
@@ -36,12 +37,26 @@ describe('Inquiry Endpoints', () => {
     await mongoose.connection.close();
   });
 
-  it('POST /api/inquiries should submit a viewing inquiry', async () => {
-    const dummyPropId = new mongoose.Types.ObjectId();
+  it('POST /api/inquiries should submit a viewing inquiry for an existing property and reject unknown IDs', async () => {
+    const missingRes = await request(app)
+      .post('/api/inquiries')
+      .send({
+        propertyId: new mongoose.Types.ObjectId().toString(),
+        propertyName: 'Nonexistent Property',
+        propertyLocation: 'Colombo',
+        name: 'John Doe',
+        phone: '+94 77 123 4567',
+      });
+    expect(missingRes.status).toBe(404);
+    expect(missingRes.body.code).toBe('NOT_FOUND');
+
+    const existingProperty = await Property.findOne({ status: { $ne: 'rejected' } }).lean();
+    expect(existingProperty).toBeTruthy();
+
     const res = await request(app)
       .post('/api/inquiries')
       .send({
-        propertyId: dummyPropId.toString(),
+        propertyId: existingProperty!._id.toString(),
         propertyName: 'Luxury Penthouse in Colombo',
         propertyLocation: 'Colombo',
         name: 'John Doe',
@@ -54,6 +69,7 @@ describe('Inquiry Endpoints', () => {
     expect(res.status).toBe(201);
     expect(res.body.success).toBe(true);
     expect(res.body.data.inquiry).toBeDefined();
+    expect(res.body.data.inquiry.propertyOwnerId).toBeUndefined();
     expect(res.body.data.inquiry.name).toBe('John Doe');
     expect(res.body.data.inquiry.status).toBe('new');
     testInquiryId = res.body.data.inquiry._id;

@@ -43,12 +43,32 @@ const ALLOWED_PROPERTY_FIELDS = [
   'images',
 ] as const;
 
+const isValidImageUrl = (value: unknown): boolean => {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 1000) return false;
+  if (trimmed.startsWith('/uploads/')) return !trimmed.includes('..');
+  try {
+    const parsed = new URL(trimmed);
+    const isProd = (process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+    return parsed.protocol === 'https:' || (!isProd && parsed.protocol === 'http:');
+  } catch {
+    return false;
+  }
+};
+
 const pickAllowedPropertyFields = (body: unknown): Record<string, unknown> => {
   const picked: Record<string, unknown> = {};
   if (!body || typeof body !== 'object') return picked;
   const record = body as Record<string, unknown>;
   for (const field of ALLOWED_PROPERTY_FIELDS) {
     if (Object.prototype.hasOwnProperty.call(record, field) && record[field] !== undefined) {
+      if (field === 'images') {
+        if (Array.isArray(record.images)) {
+          picked.images = record.images.slice(0, 20).filter(isValidImageUrl);
+        }
+        continue;
+      }
       picked[field] = record[field];
     }
   }
@@ -206,7 +226,7 @@ export const getProperty = async (
       return;
     }
 
-    const property = await Property.findById(req.params.id)
+    const property = await Property.findOne({ _id: req.params.id, status: { $ne: 'rejected' } })
       .populate('createdBy', 'name')
       .lean();
 
@@ -500,13 +520,14 @@ export const compareProperties = async (
       return;
     }
 
-    const properties = await Property.find({ _id: { $in: ids } });
+    const properties = await Property.find({ _id: { $in: ids }, status: { $ne: 'rejected' } });
 
-    // Fetch latest prediction for each property
+    // Fetch latest prediction scoped strictly to the authenticated user (no cross-user leak)
     const comparisons = await Promise.all(
       properties.map(async (prop) => {
         const latestPrediction = await Prediction.findOne({
           propertyId: prop._id,
+          userId: req.user!._id,
         }).sort({ createdAt: -1 });
 
         const pricePerSqft = prop.askingPrice && prop.area > 0

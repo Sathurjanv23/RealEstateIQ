@@ -221,13 +221,24 @@ export async function updateApplicationStatus(req: AuthRequest, res: Response): 
       return;
     }
 
-    application.status = nextStatus;
-    await application.save();
+    const updatedApplication = await RentalApplication.findOneAndUpdate(
+      { _id: id, status: application.status },
+      { $set: { status: nextStatus } },
+      { new: true, runValidators: true }
+    );
+    if (!updatedApplication) {
+      res.status(409).json({
+        success: false,
+        code: 'INVALID_STATE_TRANSITION',
+        message: 'Application status changed concurrently. Please refresh and try again.',
+      });
+      return;
+    }
 
     res.json({
       success: true,
       message: `Rental application marked as ${status}.`,
-      data: { application },
+      data: { application: updatedApplication },
     });
   } catch (err: any) {
     logger.error(`updateApplicationStatus error: ${err.message}`);

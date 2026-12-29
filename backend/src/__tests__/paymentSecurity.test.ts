@@ -166,11 +166,34 @@ describe('Payment security hardening (REIQ-026 / REIQ-027 / REIQ-020 / SEC-002..
       return makeQueryResult(doc) as unknown as ReturnType<typeof User.findById>;
     });
 
-    jest.spyOn(User, 'findByIdAndUpdate').mockImplementation((async (id: unknown, update: Record<string, unknown>) => {
+    const applyPipelineSet = (doc: Record<string, unknown>, update: unknown) => {
+      if (Array.isArray(update)) {
+        for (const stage of update) {
+          const setSpec = (stage as { $set?: Record<string, unknown> })?.$set;
+          if (!setSpec) continue;
+          for (const [key, expr] of Object.entries(setSpec)) {
+            if (expr && typeof expr === 'object' && '$add' in (expr as Record<string, unknown>)) {
+              const [maxExpr, durationMs] = (expr as { $add: [{ $max: [Date, { $ifNull: [string, Date] }] }, number] }).$add;
+              const nowDate = maxExpr.$max[0];
+              const fieldPath = maxExpr.$max[1].$ifNull[0].slice(1);
+              const existing = doc[fieldPath] instanceof Date ? (doc[fieldPath] as Date).getTime() : 0;
+              doc[key] = new Date(Math.max(nowDate.getTime(), existing) + durationMs);
+            } else {
+              doc[key] = expr;
+            }
+          }
+        }
+      } else if (update && typeof update === 'object') {
+        const record = update as Record<string, unknown>;
+        const fields = (record.$set as Record<string, unknown>) ?? record;
+        Object.assign(doc, fields);
+      }
+    };
+
+    jest.spyOn(User, 'findByIdAndUpdate').mockImplementation((async (id: unknown, update: unknown) => {
       const doc = users.get(String(id));
       if (!doc) return null;
-      const fields = (update.$set as Record<string, unknown>) ?? update;
-      Object.assign(doc, fields);
+      applyPipelineSet(doc as unknown as Record<string, unknown>, update);
       return doc;
     }) as unknown as typeof User.findByIdAndUpdate);
 
@@ -179,11 +202,10 @@ describe('Payment security hardening (REIQ-026 / REIQ-027 / REIQ-020 / SEC-002..
       return makeQueryResult(doc) as unknown as ReturnType<typeof Property.findById>;
     });
 
-    jest.spyOn(Property, 'findByIdAndUpdate').mockImplementation((async (id: unknown, update: Record<string, unknown>) => {
+    jest.spyOn(Property, 'findByIdAndUpdate').mockImplementation((async (id: unknown, update: unknown) => {
       const doc = properties.get(String(id));
       if (!doc) return null;
-      const fields = (update.$set as Record<string, unknown>) ?? update;
-      Object.assign(doc, fields);
+      applyPipelineSet(doc as unknown as Record<string, unknown>, update);
       return doc;
     }) as unknown as typeof Property.findByIdAndUpdate);
 
@@ -201,34 +223,53 @@ describe('Payment security hardening (REIQ-026 / REIQ-027 / REIQ-020 / SEC-002..
       return payments.get(filter.orderId) ?? null;
     }) as unknown as typeof Payment.findOne);
 
+    const matchesFilter = (doc: MockPaymentDoc, filter: Record<string, unknown>): boolean => {
+      if (typeof filter.status === 'string' && doc.status !== filter.status) {
+        return false;
+      }
+      if (
+        filter.status &&
+        typeof filter.status === 'object' &&
+        (filter.status as { $ne?: string }).$ne &&
+        doc.status === (filter.status as { $ne?: string }).$ne
+      ) {
+        return false;
+      }
+      if (typeof filter.entitlementStatus === 'string' && doc.entitlementStatus !== filter.entitlementStatus) {
+        return false;
+      }
+      if (
+        filter.entitlementStatus &&
+        typeof filter.entitlementStatus === 'object' &&
+        Array.isArray((filter.entitlementStatus as { $in?: string[] }).$in) &&
+        (!doc.entitlementStatus ||
+          !(filter.entitlementStatus as { $in: string[] }).$in.includes(doc.entitlementStatus))
+      ) {
+        return false;
+      }
+      if (
+        filter.entitlementClaimedAt &&
+        typeof filter.entitlementClaimedAt === 'object' &&
+        (filter.entitlementClaimedAt as { $lt?: Date }).$lt
+      ) {
+        const claimed = (doc as unknown as { entitlementClaimedAt?: Date }).entitlementClaimedAt;
+        if (!(claimed instanceof Date) || claimed >= (filter.entitlementClaimedAt as { $lt: Date }).$lt) {
+          return false;
+        }
+      }
+      if (Array.isArray(filter.$or)) {
+        return (filter.$or as Array<Record<string, unknown>>).some((clause) => matchesFilter(doc, clause));
+      }
+      return true;
+    };
+
     jest.spyOn(Payment, 'findOneAndUpdate').mockImplementation((async (
-      filter: {
-        orderId?: string;
-        status?: string | { $ne?: string };
-        entitlementStatus?: string | { $in?: string[] };
-      },
+      filter: Record<string, unknown>,
       update: { $set?: Record<string, unknown> }
     ) => {
       if (!filter.orderId) return null;
-      const doc = payments.get(filter.orderId);
-      if (!doc) return null;
-
-      if (typeof filter.status === 'string' && doc.status !== filter.status) {
-        return null;
-      }
-      if (typeof filter.status === 'object' && filter.status?.$ne && doc.status === filter.status.$ne) {
-        return null;
-      }
-      if (typeof filter.entitlementStatus === 'string' && doc.entitlementStatus !== filter.entitlementStatus) {
-        return null;
-      }
-      if (
-        typeof filter.entitlementStatus === 'object' &&
-        Array.isArray(filter.entitlementStatus?.$in) &&
-        (!doc.entitlementStatus || !filter.entitlementStatus.$in.includes(doc.entitlementStatus))
-      ) {
-        return null;
-      }
+      const doc = payments.get(String(filter.orderId));
+      if (!doc || !matchesFilter(doc, filter)) return null;
 
       if (update.$set) {
         Object.assign(doc, update.$set);

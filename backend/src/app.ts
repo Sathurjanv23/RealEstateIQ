@@ -25,6 +25,15 @@ import { initKeepAlive } from './utils/keepAlive';
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+// Honor reverse-proxy client IPs in production/Render so rate limits & audit logs
+// do not collapse all traffic onto the proxy IP.
+if (
+  (process.env.NODE_ENV || '').trim().toLowerCase() === 'production' ||
+  process.env.RENDER === 'true'
+) {
+  app.set('trust proxy', Number.parseInt(process.env.TRUST_PROXY_HOPS || '1', 10) || 1);
+}
+
 // ── Security middleware ──────────────────────────────────────────────────────
 app.use(
   helmet({

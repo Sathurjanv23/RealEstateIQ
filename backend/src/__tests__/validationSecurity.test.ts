@@ -141,7 +141,7 @@ describe('Validation & Security Hardening (SEC-013..SEC-015)', () => {
         title: 'Villa',
         createdBy: { _id: sellerId, name: 'Seller User' },
       });
-      jest.spyOn(Property, 'findById').mockReturnValue(singleQuery as any);
+      jest.spyOn(Property, 'findOne').mockReturnValue(singleQuery as any);
 
       const singleRes = await request(app).get(`/api/properties/${propertyId.toString()}`);
       expect(singleRes.status).toBe(200);
@@ -340,23 +340,29 @@ describe('Validation & Security Hardening (SEC-013..SEC-015)', () => {
       expect(invalidRes.body.code).toBe('INVALID_STATE_TRANSITION');
       expect(acceptedOffer.save).not.toHaveBeenCalled();
 
-      // Allow buyer WITHDRAWN on PENDING
+      // Allow buyer WITHDRAWN on PENDING via atomic findOneAndUpdate
       const pendingOffer = {
         _id: offerId,
         sellerId,
         buyerId,
         status: 'PENDING',
-        save: jest.fn().mockResolvedValue(undefined),
       };
       jest.spyOn(Offer, 'findById').mockResolvedValue(pendingOffer as any);
+      const offerUpdateSpy = jest.spyOn(Offer, 'findOneAndUpdate').mockResolvedValue({
+        ...pendingOffer,
+        status: 'WITHDRAWN',
+      } as any);
 
       const withdrawRes = await request(app)
         .patch(`/api/offers/${offerId.toString()}/status`)
         .set('Authorization', `Bearer ${buyerToken}`)
-        .send({ status: 'WITHDRAWN' });
+        .send({ status: 'WITHDRAWN', counterOfferAmount: 1, counterMessage: 'tamper' });
       expect(withdrawRes.status).toBe(200);
-      expect(pendingOffer.status).toBe('WITHDRAWN');
-      expect(pendingOffer.save).toHaveBeenCalled();
+      expect(offerUpdateSpy).toHaveBeenCalledWith(
+        { _id: offerId.toString(), status: 'PENDING' },
+        { $set: { status: 'WITHDRAWN' } },
+        { new: true, runValidators: true }
+      );
 
       // Reject seller WITHDRAWN on PENDING with 403
       const pendingOffer2 = {
@@ -441,23 +447,29 @@ describe('Validation & Security Hardening (SEC-013..SEC-015)', () => {
       expect(invalidRes.body.code).toBe('INVALID_STATE_TRANSITION');
       expect(declinedApp.save).not.toHaveBeenCalled();
 
-      // Allow tenant WITHDRAWN on PENDING
+      // Allow tenant WITHDRAWN on PENDING via atomic findOneAndUpdate
       const pendingApp = {
         _id: rentalId,
         landlordId: sellerId,
         tenantId: buyerId,
         status: 'PENDING',
-        save: jest.fn().mockResolvedValue(undefined),
       };
       jest.spyOn(RentalApplication, 'findById').mockResolvedValue(pendingApp as any);
+      const rentalUpdateSpy = jest.spyOn(RentalApplication, 'findOneAndUpdate').mockResolvedValue({
+        ...pendingApp,
+        status: 'WITHDRAWN',
+      } as any);
 
       const withdrawRes = await request(app)
         .patch(`/api/rentals/${rentalId.toString()}/status`)
         .set('Authorization', `Bearer ${tenantToken}`)
         .send({ status: 'WITHDRAWN' });
       expect(withdrawRes.status).toBe(200);
-      expect(pendingApp.status).toBe('WITHDRAWN');
-      expect(pendingApp.save).toHaveBeenCalled();
+      expect(rentalUpdateSpy).toHaveBeenCalledWith(
+        { _id: rentalId.toString(), status: 'PENDING' },
+        { $set: { status: 'WITHDRAWN' } },
+        { new: true, runValidators: true }
+      );
     });
   });
 
