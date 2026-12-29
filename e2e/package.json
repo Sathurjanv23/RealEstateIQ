@@ -1,0 +1,12 @@
+{
+  "name": "realestate-iq-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test:e2e": "playwright test",
+    "test:e2e:list": "playwright test --list"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.51.1"
+  }
+}
